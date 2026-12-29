@@ -111,24 +111,11 @@ def community_detection_dag() -> None:
             dag_run_id=dag_run_id,
         )
 
-        try:
-            summary = detector.detect(
-                window_days=window_days,
-                min_cluster_size=min_cluster_size,
-            )
-        except Exception as exc:
-            log.error("louvain_detection_failed", error=str(exc))
-            # Return empty summary — downstream tasks handle gracefully
-            summary = {
-                "rings_detected": 0,
-                "rings_persisted": 0,
-                "alerts_published": 0,
-                "communities_evaluated": 0,
-                "elapsed_ms": 0,
-                "window_days": window_days,
-                "fraud_rings": [],
-                "error": str(exc),
-            }
+        # Let errors fail the task. An empty result would look like "no fraud found".
+        summary = detector.detect(
+            window_days=window_days,
+            min_cluster_size=min_cluster_size,
+        )
 
         log.info(
             "louvain_detection_task_complete",

@@ -188,19 +188,15 @@ class CommunityDetector:
     # ── GDS graph lifecycle ────────────────────────────────────────────────────
 
     def _project_graph(self, since_ms: int) -> dict[str, Any]:
-        query = GraphDB.load_query("louvain_project.cypher")
-        try:
-            results = GraphDB.run_query(
-                self._get_driver(),
-                query,
-                {"graph_name": _GDS_GRAPH_NAME, "since_ms": since_ms},
-            )
-            return results[0] if results else {}
-        except Exception as exc:
-            if "already exists" in str(exc).lower():
-                log.info("gds_graph_already_projected", graph_name=_GDS_GRAPH_NAME)
-                return {}
-            raise
+        """Project recent transfers. Returns {} when there are none."""
+        results = GraphDB.run_query(
+            self._get_driver(),
+            GraphDB.load_query("louvain_project.cypher"),
+            {"graph_name": _GDS_GRAPH_NAME, "since_ms": since_ms},
+        )
+        if not results or results[0].get("graphName") is None:
+            return {}
+        return results[0]
 
     def _drop_graph(self) -> None:
         query = GraphDB.load_query("louvain_drop.cypher")
@@ -351,16 +347,19 @@ class CommunityDetector:
             dry_run=self._dry_run,
         )
 
-        # Project GDS graph
-        projection = self._project_graph(since_ms)
+        # A graph left by an interrupted run would hold old data
+        self._drop_graph()
+        try:
+            projection = self._project_graph(since_ms)
+            communities = self._run_louvain() if projection else []
+        finally:
+            self._drop_graph()
+
         log.info(
             "gds_graph_projected",
-            node_count=projection.get("nodeCount", "unknown"),
-            relationship_count=projection.get("relationshipCount", "unknown"),
+            node_count=projection.get("nodeCount", 0),
+            relationship_count=projection.get("relationshipCount", 0),
         )
-
-        # Run Louvain
-        communities = self._run_louvain()
         log.info("louvain_complete", community_count=len(communities))
 
         rings_detected = 0
@@ -443,9 +442,6 @@ class CommunityDetector:
                 self._publish_alert(ring)
                 alerts_published += 1
 
-        # Clean up GDS projection
-        self._drop_graph()
-
         elapsed_ms = int(time.time() * 1000) - start_ms
 
         summary = {
@@ -474,6 +470,7 @@ class CommunityDetector:
         injected_account_tokens: list[str],
         *,
         window_days: int = 1,
+        tenant_id: str = "default",
     ) -> dict[str, Any]:
         """
         Targeted detection for a specific red-team scenario.
@@ -486,6 +483,7 @@ class CommunityDetector:
             scenario_id: The attacker agent scenario UUID.
             injected_account_tokens: Tokenized account IDs from inject_to_kafka.
             window_days: Lookback window in days (default 1 — same-day injection).
+            tenant_id: Tenant that owns the injected accounts.
 
         Returns:
             {scenario_id, ring_detected, ring_id, risk_score, signals}
@@ -498,7 +496,9 @@ class CommunityDetector:
             }
 
         since_ms = int(time.time() * 1000) - window_days * 86_400_000
-        signals_data = self._fetch_cluster_signals(injected_account_tokens, since_ms)
+        signals_data = self._fetch_cluster_signals(
+            injected_account_tokens, since_ms, tenant_id
+        )
 
         total_flow = float(signals_data.get("total_flow") or 0.0)
         edge_count = int(signals_data.get("edge_count") or 0)

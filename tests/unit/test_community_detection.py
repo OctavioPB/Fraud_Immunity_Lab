@@ -186,7 +186,9 @@ class TestCommunityDetector:
         detector = self._make_detector()
 
         with (
-            mock.patch.object(detector, "_project_graph", return_value={}),
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
             mock.patch.object(
                 detector, "_run_louvain", return_value=self._mock_communities()
             ),
@@ -208,7 +210,9 @@ class TestCommunityDetector:
         communities = self._mock_communities()  # cluster 2 has only 2 members
 
         with (
-            mock.patch.object(detector, "_project_graph", return_value={}),
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
             mock.patch.object(detector, "_run_louvain", return_value=communities),
             mock.patch.object(
                 detector,
@@ -226,7 +230,9 @@ class TestCommunityDetector:
         detector = self._make_detector()
 
         with (
-            mock.patch.object(detector, "_project_graph", return_value={}),
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
             mock.patch.object(
                 detector,
                 "_run_louvain",
@@ -253,7 +259,9 @@ class TestCommunityDetector:
         detector = self._make_detector(dry_run=True)
 
         with (
-            mock.patch.object(detector, "_project_graph", return_value={}),
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
             mock.patch.object(
                 detector,
                 "_run_louvain",
@@ -285,7 +293,9 @@ class TestCommunityDetector:
         high_risk_signals["shared_ip_count"] = 5
 
         with (
-            mock.patch.object(detector, "_project_graph", return_value={}),
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
             mock.patch.object(
                 detector,
                 "_run_louvain",
@@ -332,3 +342,40 @@ class TestCommunityDetector:
         assert result["ring_detected"] is True
         assert result["risk_score"] > 0
         assert "ring_id" in result
+
+    def test_detect_for_scenario_queries_the_given_tenant(self) -> None:
+        """Only the database is replaced, so a wrong internal call is caught."""
+        detector = CommunityDetector(driver=mock.MagicMock(), dry_run=True)
+        with mock.patch(
+            "ml.graph.community_detection.GraphDB.run_query",
+            return_value=[self._mock_signals_laundering()],
+        ) as run_query:
+            result = detector.detect_for_scenario(
+                "sid-003", ["tok_a", "tok_b", "tok_c"], tenant_id="acme"
+            )
+
+        assert result["ring_detected"] is True
+        assert run_query.call_args.args[2]["tenant_id"] == "acme"
+
+    def test_no_recent_transfers_means_no_rings(self) -> None:
+        detector = CommunityDetector(driver=mock.MagicMock(), dry_run=True)
+        with mock.patch(
+            "ml.graph.community_detection.GraphDB.run_query",
+            return_value=[{"graphName": None}],
+        ):
+            assert detector.detect()["rings_detected"] == 0
+
+    def test_failure_is_raised_and_the_projection_is_dropped(self) -> None:
+        detector = self._make_detector()
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 3}
+            ),
+            mock.patch.object(
+                detector, "_run_louvain", side_effect=RuntimeError("gds")
+            ),
+            mock.patch.object(detector, "_drop_graph") as drop,
+            pytest.raises(RuntimeError, match="gds"),
+        ):
+            detector.detect()
+        assert drop.call_count == 2  # before projecting and after the failure

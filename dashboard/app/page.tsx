@@ -84,7 +84,7 @@ export default async function DashboardPage() {
         <AttackScenarioMap coverage={coverage} />
 
         {/* 5. Fraud ring visualizer */}
-        <FraudRingVisualizer rings={rings} />
+        <FraudRingVisualizer rings={rings} available={ringsData !== null} />
 
         {/* 6. Real-time alert feed */}
         <AlertFeed tenantId={tenantId} />

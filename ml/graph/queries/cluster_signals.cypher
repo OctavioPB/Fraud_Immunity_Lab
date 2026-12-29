@@ -18,60 +18,39 @@ WHERE a.account_id IN $account_ids
   AND b.account_id IN $account_ids
   AND b.tenant_id = $tenant_id
   AND s.timestamp >= $since_ms
+WITH s, EXISTS { MATCH (b)-[:SENT_TO]->(a) } AS has_reverse
 WITH
   sum(s.amount) AS total_flow,
   count(s) AS edge_count,
-  sum(CASE WHEN s.synthetic = true THEN 1 ELSE 0 END) AS synthetic_edge_count
+  sum(CASE WHEN s.synthetic = true THEN 1 ELSE 0 END) AS synthetic_edge_count,
+  sum(CASE WHEN has_reverse THEN 0 ELSE 1 END) AS one_way_edges
 
-// Unidirectional ratio: count pairs where A→B exists but B→A does not
-MATCH (a2:Account)-[fwd:SENT_TO]->(b2:Account)
-WHERE a2.account_id IN $account_ids
-  AND a2.tenant_id = $tenant_id
-  AND b2.account_id IN $account_ids
-  AND b2.tenant_id = $tenant_id
-  AND fwd.timestamp >= $since_ms
-WITH total_flow, edge_count, synthetic_edge_count,
-     a2, b2, fwd,
-     EXISTS {
-       MATCH (b2)-[:SENT_TO]->(a2)
-     } AS has_reverse
-
-WITH total_flow, edge_count, synthetic_edge_count,
-     count(CASE WHEN NOT has_reverse THEN 1 END) AS one_way_edges,
-     count(fwd) AS total_directed_edges
-
-WITH total_flow, edge_count, synthetic_edge_count,
-     CASE WHEN total_directed_edges > 0
-          THEN toFloat(one_way_edges) / total_directed_edges
-          ELSE 0.0
-     END AS unidirectional_ratio
-
-// Shared IPs
-MATCH (ip:IPAddress)<-[:LOGGED_IN_FROM]-(acc:Account)
-WHERE acc.account_id IN $account_ids
-  AND acc.tenant_id = $tenant_id
-WITH total_flow, edge_count, synthetic_edge_count, unidirectional_ratio, ip,
-     count(acc) AS accounts_per_ip
-
-WITH total_flow, edge_count, synthetic_edge_count, unidirectional_ratio,
-     count(CASE WHEN accounts_per_ip >= 2 THEN 1 END) AS shared_ip_count
-
-// Shared devices
-MATCH (d:Device)<-[:USED_DEVICE]-(acc2:Account)
-WHERE acc2.account_id IN $account_ids
-  AND acc2.tenant_id = $tenant_id
-WITH total_flow, edge_count, synthetic_edge_count, unidirectional_ratio,
-     shared_ip_count, d,
-     count(acc2) AS accounts_per_device
-
-WITH total_flow, edge_count, synthetic_edge_count, unidirectional_ratio,
-     shared_ip_count,
-     count(CASE WHEN accounts_per_device >= 2 THEN 1 END) AS shared_device_count
+// Subqueries always return one row, so a ring without logins or devices keeps
+// its other signals. DISTINCT: repeat logins by one account are not sharing.
+CALL {
+  MATCH (ip:IPAddress)<-[:LOGGED_IN_FROM]-(acc:Account)
+  WHERE acc.account_id IN $account_ids
+    AND acc.tenant_id = $tenant_id
+  WITH ip, count(DISTINCT acc) AS accounts_per_ip
+  WHERE accounts_per_ip >= 2
+  RETURN count(ip) AS shared_ip_count
+}
+CALL {
+  MATCH (d:Device)<-[:USED_DEVICE]-(acc:Account)
+  WHERE acc.account_id IN $account_ids
+    AND acc.tenant_id = $tenant_id
+  WITH d, count(DISTINCT acc) AS accounts_per_device
+  WHERE accounts_per_device >= 2
+  RETURN count(d) AS shared_device_count
+}
 
 RETURN
   total_flow,
   edge_count,
-  unidirectional_ratio,
+  CASE WHEN edge_count > 0
+       THEN toFloat(one_way_edges) / edge_count
+       ELSE 0.0
+  END AS unidirectional_ratio,
   shared_ip_count,
   shared_device_count,
   synthetic_edge_count

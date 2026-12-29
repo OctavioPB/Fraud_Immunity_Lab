@@ -255,7 +255,7 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
                 SET r.risk_score    = $risk_score,
                     r.signals       = $signals,
                     r.synthetic      = true,
-                    r.detected_at_ms = $now_ms
+                    r.detected_at    = $now_ms
                 WITH r
                 UNWIND $members AS acc_id
                 MATCH (a:Account {account_id: acc_id, tenant_id: $tenant_id})

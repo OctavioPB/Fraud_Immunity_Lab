@@ -88,7 +88,7 @@ curl -s http://localhost:8000/health | jq .pinecone_reachable
 
 ### 2.4 Neo4j Password
 
-**Impact**: Graph ingestion and fraud ring queries fail. Dashboard falls back to stub ring data.
+**Impact**: Graph ingestion and fraud ring queries fail. `GET /fraud-rings` returns 503 and the dashboard shows ring data as unavailable.
 
 ```bash
 # 1. Set new password in Neo4j Browser or via cypher-shell

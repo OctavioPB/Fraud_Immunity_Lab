@@ -482,10 +482,13 @@ ImmunityScore (0–100) =
 
 ### Graph
 - [ ] **D12** Remove the synthetic share from the ring risk score, rescale the weights and review the threshold
-- [ ] **D13** Use `OPTIONAL MATCH` for IP and device signals, and correct the date filter. Verify both on a real Neo4j
-- [ ] Count distinct accounts, not rows, in `cluster_signals.cypher`. Repeat logins from one account look like device sharing
+- [x] **D13** Make ring detection work on a real Neo4j: replace the rejected projection, keep ring signals when there is no login or device data, and leave merchants out so that customers of one shop do not form a ring. The DAG task now fails on errors instead of reporting no rings
+- [x] Count distinct accounts, not rows, in `cluster_signals.cypher`
 - [ ] Label profiles built from generated history as synthetic. Onboarding and the profile refresh store them as `legitimate` with no tag
-- [ ] **D18** Fix the fraud-rings query, and stop showing sample rings when Neo4j fails
+- [x] **D18** Fix the fraud-rings query. The API returns 503 when Neo4j fails, and the dashboard says the data is unavailable. Sample rings are gone
+- [ ] Remove the invented alerts that the live alert feed shows when Redis is unavailable (`_stream_demo` in `alerts.py`), or label them as demo data
+- [ ] Send one alert per high-risk ring. `detect()` and the DAG's `publish_high_risk_alerts` task both publish it
+- [ ] Review the one-way flow signal: ordinary groups of accounts that rarely pay each other back can also be flagged as rings
 - [ ] Rename the "precision" metric, which measures the share of synthetic rings. Report recall on injected rings
 - [ ] Replace Louvain with Leiden, weighted by amount (R11)
 

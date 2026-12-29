@@ -5,6 +5,8 @@ import type { FraudRing } from "@/lib/api";
 
 interface Props {
   rings: FraudRing[];
+  /** False when the API could not be reached, which is not the same as "no rings" */
+  available: boolean;
 }
 
 const CANVAS_W = 900;
@@ -105,7 +107,7 @@ function computeLayout(rings: FraudRing[]): {
   return { nodes, edges, centers };
 }
 
-export default function FraudRingVisualizer({ rings }: Props) {
+export default function FraudRingVisualizer({ rings, available }: Props) {
   const [selectedRing, setSelectedRing] = useState<FraudRing | null>(null);
   const { nodes, edges, centers } = useMemo(() => computeLayout(rings), [rings]);
 
@@ -248,7 +250,7 @@ export default function FraudRingVisualizer({ rings }: Props) {
                 color: "var(--mid)",
               }}
             >
-              No fraud rings detected in this period.
+              {available ? "No fraud rings detected." : "Fraud ring data is unavailable right now."}
             </div>
           ) : (
             <svg
@@ -321,11 +323,11 @@ export default function FraudRingVisualizer({ rings }: Props) {
               ))}
 
               {/* Nodes */}
-              {nodes.map((n) => {
+              {nodes.map((n, i) => {
                 const isHigh = n.ringScore >= 0.85;
                 return (
                   <circle
-                    key={n.id}
+                    key={i} // an account can belong to several rings
                     cx={n.x}
                     cy={n.y}
                     r={5}

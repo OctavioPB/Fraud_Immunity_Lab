@@ -206,6 +206,79 @@ def test_two_tenants_can_share_ids_without_mixing_data() -> None:
     assert signals["shared_device_count"] == 1
 
 
+def test_ring_is_detected_and_returned_by_the_api() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.middleware.auth import JWTAuthMiddleware, create_access_token
+    from api.routers.fraud_rings import router
+    from ml.embeddings.pii_tokenizer import PIITokenizer
+    from ml.graph.community_detection import CommunityDetector
+    from ml.graph.graph_ingestion import GraphIngestionConsumer
+    from ml.graph.schema import GraphDB
+
+    run = uuid.uuid4().hex[:8]
+    tenant, other_tenant = f"it-{run}-a", f"it-{run}-b"
+    tokenizer = PIITokenizer(secret=b"integration-test")
+    now_ms = int(time.time() * 1000)
+
+    def transaction(sender: str, receiver: str | None, number: int) -> dict:
+        metadata = {"synthetic": "true", "origin": "red_team"}
+        if receiver:
+            metadata["receiver_account_id"] = receiver
+        return {
+            "transaction_id": f"tx-{run}-{number}",
+            "account_id": sender,
+            "amount": 100.0,
+            "currency": "USD",
+            "merchant_id": f"shop-{run}",
+            "timestamp": now_ms,
+            "channel": "wire",
+            "metadata": metadata,
+        }
+
+    # Money moves one way through four accounts. There are no logins or devices.
+    chain = [f"mule-{run}-{i}" for i in range(4)]
+    events = [
+        transaction(a, b, i)
+        for i, (a, b) in enumerate(zip(chain, chain[1:], strict=False))
+    ]
+    # Unrelated customers of one shop are not a ring
+    events += [transaction(f"shopper-{run}-{i}", None, 10 + i) for i in range(5)]
+
+    driver = GraphDB.get_driver()
+    try:
+        consumer = GraphIngestionConsumer(
+            driver=driver, tokenizer=tokenizer, tenant_id=tenant
+        )
+        assert all(consumer.write_transaction(event) for event in events)
+        detector = CommunityDetector(driver=driver)
+        summary = detector.detect(window_days=1)
+        assert summary["rings_persisted"] == summary["rings_detected"] >= 1
+        detector.detect(window_days=1)  # a repeat run must not add a second ring
+    finally:
+        driver.close()
+
+    app = FastAPI()
+    app.add_middleware(JWTAuthMiddleware)
+    app.include_router(router)
+    client = TestClient(app)
+
+    def rings(tenant_id: str) -> list[dict]:
+        token = create_access_token(subject="test", tenant_id=tenant_id)
+        response = client.get(
+            "/fraud-rings", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert response.status_code == 200
+        return response.json()["rings"]
+
+    [ring] = rings(tenant)
+    assert sorted(ring["member_ids"]) == sorted(tokenizer.tokenize(a) for a in chain)
+    assert ring["signals"] == ["unidirectional_flow", "synthetic_injection"]
+    assert ring["detected_at_ms"] >= now_ms
+    assert rings(other_tenant) == []
+
+
 def test_score_history_can_be_written_and_read() -> None:
     from api.schemas.immunity_score import ScoreComponents
     from api.services.score_calculator import ScoreCalculator
