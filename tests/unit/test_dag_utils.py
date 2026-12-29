@@ -6,7 +6,6 @@ all without requiring a running Airflow instance.
 """
 
 import sys
-import types
 import unittest.mock as mock
 
 import pytest
@@ -101,28 +100,36 @@ class TestIsDryRun:
         assert is_dry_run() is True
 
 
-class TestAirflowVariableFailure:
-    @pytest.mark.parametrize(
-        ("name", "read"),
-        [
-            ("RED_TEAM_ENABLED", get_red_team_enabled),
-            ("SYNTHETIC_INJECTION_DRY_RUN", is_dry_run),
-        ],
-    )
-    def test_failed_read_is_logged_and_uses_env(
-        self, monkeypatch: pytest.MonkeyPatch, name, read
-    ) -> None:
-        variable = mock.Mock()
-        variable.get.side_effect = ConnectionError("metadata database down")
-        models = types.SimpleNamespace(Variable=variable)
-        monkeypatch.setitem(sys.modules, "airflow", types.SimpleNamespace())
-        monkeypatch.setitem(sys.modules, "airflow.models", models)
-        monkeypatch.setenv(name, "true")
+_READ = "red_team.dags.shared.dag_utils._read_airflow_variable"
 
-        with mock.patch("red_team.dags.shared.dag_utils.logger") as logger:
-            assert read() is True
 
-        assert logger.warning.call_args.kwargs["variable"] == name
+class TestUnreadableFlags:
+    """An outage must never start attacks or turn a dry run into a live one."""
+
+    def test_red_team_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        with mock.patch(_READ, side_effect=ConnectionError("database down")):
+            assert get_red_team_enabled() is False
+
+    def test_dry_run_is_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "false")
+        with mock.patch(_READ, side_effect=ConnectionError("database down")):
+            assert is_dry_run() is True
+
+    def test_airflow_value_beats_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        with mock.patch(_READ, return_value="false"):
+            assert get_red_team_enabled() is False
+
+    def test_failing_backend_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        backend = mock.Mock()
+        backend.get_variable.side_effect = ConnectionError("database down")
+        for name in ("airflow", "airflow.models", "airflow.utils.session"):
+            monkeypatch.setitem(sys.modules, name, mock.MagicMock())
+        config = mock.Mock(ensure_secrets_loaded=lambda: [backend])
+        monkeypatch.setitem(sys.modules, "airflow.configuration", config)
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        assert get_red_team_enabled() is False
 
 
 class TestPostWebhook:

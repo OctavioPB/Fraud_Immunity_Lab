@@ -10,7 +10,8 @@ Each attack type maps to a specific event mix:
 
 Hard Rule #3: the injector delegates to SyntheticProducer which always tags
 every event with {"synthetic": "true", "origin": "red_team"}.
-Hard Rule (dry-run): SyntheticProducer reads SYNTHETIC_INJECTION_DRY_RUN.
+Hard Rule (dry-run): DAGs pass dry_run=is_dry_run(). If it is omitted,
+SyntheticProducer reads the SYNTHETIC_INJECTION_DRY_RUN env var.
 """
 
 import time
@@ -58,6 +59,7 @@ def inject_scenario(
     scenario_id: str,
     scenario_dict: dict[str, Any],
     dag_run_id: str | None = None,
+    dry_run: bool | None = None,
 ) -> InjectionResult:
     """
     Translate a ScenarioConfig dict into Kafka events for the three ingestion topics.
@@ -79,7 +81,7 @@ def inject_scenario(
     if dag_run_id:
         extra_meta["dag_run_id"] = dag_run_id
 
-    producer = SyntheticProducer()
+    producer = SyntheticProducer(dry_run=dry_run)
 
     # Use a shared account pool so events across types are linked
     import uuid

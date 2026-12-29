@@ -44,6 +44,7 @@ from red_team.dags.shared.dag_utils import (
     get_budget_cap_usd,
     get_dag_run_id,
     get_red_team_enabled,
+    is_dry_run,
 )
 
 _SCENARIOS_DIR = Path(__file__).parent.parent / "scenarios"
@@ -257,6 +258,7 @@ def attack_orchestrator() -> None:
             scenario_id=scenario_id,
             scenario_dict=scenario_dict,
             dag_run_id=dag_run_id,
+            dry_run=is_dry_run(),
         )
 
         return {
@@ -281,6 +283,9 @@ def attack_orchestrator() -> None:
         from red_team.agents.audit import AuditProducer, make_audit_record
 
         scenario_id = injection_summary["scenario_id"]
+        # What the injection did, not a second read of the flag: a live injection
+        # must always leave an audit record.
+        dry_run = injection_summary["dry_run"]
         generation_data = json.loads(generation_result["scenario_json"])
 
         record = make_audit_record(
@@ -294,9 +299,10 @@ def attack_orchestrator() -> None:
             pii_detected=False,
             injected_at_ms=injection_summary.get("injected_at_ms"),
             dag_run_id=dag_run_id,
+            dry_run=dry_run,
         )
 
-        audit = AuditProducer()
+        audit = AuditProducer(dry_run=dry_run)
         audit.append(record)
         audit.flush()
 

@@ -34,6 +34,7 @@ from airflow.utils.dates import days_ago
 from red_team.dags.shared.dag_utils import (
     get_detection_recall_threshold,
     get_red_team_enabled,
+    is_dry_run,
 )
 
 _STALENESS_DAYS: int = int(os.getenv("PROFILE_STALENESS_DAYS", "30"))
@@ -145,7 +146,7 @@ def profile_refresh_dag() -> None:
         from ml.embeddings.profile_builder import ProfileBuilder
 
         log = structlog.get_logger(__name__)
-        builder = ProfileBuilder()
+        builder = ProfileBuilder(dry_run=is_dry_run())
         candidate_tokens = candidates.get("candidate_tokens", [])
 
         rebuilt: list[str] = []
@@ -219,7 +220,7 @@ def profile_refresh_dag() -> None:
             log.warning("synthetic_profile_injection_blocked_by_kill_switch")
             return {"injected_count": 0, "failed_count": 0}
 
-        injector = SyntheticProfileInjector()
+        injector = SyntheticProfileInjector(dry_run=is_dry_run())
 
         # Sprint 5 stub: generate representative scenarios for each attack type
         stub_scenarios = _generate_stub_scenarios()

@@ -50,10 +50,12 @@ class AuditProducer:
     Append-only — no delete, no seek, no offset manipulation.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, dry_run: bool | None = None) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
         self._dry_run = (
-            os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+            dry_run
+            if dry_run is not None
+            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
         )
         self._topic = _AUDIT_TOPIC
         self._producer = None
@@ -122,6 +124,7 @@ def make_audit_record(
     pii_detected: bool,
     injected_at_ms: int | None = None,
     dag_run_id: str | None = None,
+    dry_run: bool | None = None,
 ) -> AuditRecord:
     """Factory that generates a fully-populated AuditRecord."""
     return AuditRecord(
@@ -132,7 +135,11 @@ def make_audit_record(
         agent_version=agent_version,
         generated_at_ms=int(time.time() * 1000),
         injected_at_ms=injected_at_ms,
-        dry_run=os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true",
+        dry_run=(
+            dry_run
+            if dry_run is not None
+            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        ),
         cost_usd=cost_usd,
         validation_passed=validation_passed,
         pii_detected=pii_detected,

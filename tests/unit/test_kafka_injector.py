@@ -132,3 +132,31 @@ class TestSyntheticTagPreservation:
         with mock.patch.object(SyntheticProducer, "flush") as flush:
             inject_scenario("sid-flush", _scenario("phishing"))
         flush.assert_called_once()
+
+    def test_dry_run_argument_beats_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The DAG's decision wins, so an Airflow dry run never publishes."""
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "false")
+        with mock.patch("ingestion.producers.synthetic_producer.Producer") as producer:
+            result = inject_scenario("sid-dry", _scenario("phishing"), dry_run=True)
+        assert result.dry_run is True
+        producer.assert_not_called()
+
+    def test_audit_follows_injection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A live injection is audited as live, whatever the env var says."""
+        from red_team.agents.audit import AuditProducer, make_audit_record
+
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
+        record = make_audit_record(
+            scenario_id="sid",
+            attack_type="phishing",
+            agent_class="attack_orchestrator",
+            agent_version="1.0.0",
+            cost_usd=0.0,
+            validation_passed=True,
+            pii_detected=False,
+            dry_run=False,
+        )
+        assert record.dry_run is False
+        with mock.patch("confluent_kafka.Producer") as producer:
+            AuditProducer(dry_run=False).append(record)
+        producer.return_value.produce.assert_called_once()

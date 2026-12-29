@@ -58,10 +58,12 @@ class SyntheticProducer:
         producer.produce_transaction_burst(count=1000)
     """
 
-    def __init__(self) -> None:
+    def __init__(self, dry_run: bool | None = None) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
         self._dry_run = (
-            os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+            dry_run
+            if dry_run is not None
+            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
         )
 
         self._tx_topic = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")

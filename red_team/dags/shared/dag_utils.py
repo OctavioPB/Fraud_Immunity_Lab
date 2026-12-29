@@ -17,6 +17,56 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 
+# ── Safety flags ──────────────────────────────────────────────────────────────
+
+
+def _read_airflow_variable(name: str) -> str | None:
+    """
+    Return an Airflow Variable, or None if it is not set or Airflow is not installed.
+    Raises if it cannot be read.
+
+    `Variable.get` is unsuitable for safety flags: when a backend fails it logs the
+    error and returns the default, so an outage looks the same as "not set".
+    """
+    try:
+        import airflow  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name == "airflow":
+            return None
+        raise
+
+    from airflow.configuration import ensure_secrets_loaded
+    from airflow.models import Variable
+    from airflow.utils.session import create_session
+
+    for backend in ensure_secrets_loaded():
+        value = backend.get_variable(key=name)
+        if value is not None:
+            return value
+
+    # A value encrypted with another Fernet key also comes back as None
+    with create_session() as session:
+        if session.query(Variable.id).filter(Variable.key == name).first():
+            raise RuntimeError(
+                f"Airflow Variable {name} is set but has no usable value"
+            )
+    return None
+
+
+def _read_flag(name: str, *, if_unreadable: bool) -> bool:
+    """Read a flag from Airflow, else the env var. Failed reads give the safe value."""
+    try:
+        value = _read_airflow_variable(name)
+    except Exception as exc:
+        logger.error(
+            "safety_flag_unreadable", flag=name, using=if_unreadable, error=str(exc)
+        )
+        return if_unreadable
+    if value is None:
+        value = os.getenv(name, "false")
+    return value.strip().lower() == "true"
+
+
 # ── Kill-switch ───────────────────────────────────────────────────────────────
 
 
@@ -24,21 +74,10 @@ def get_red_team_enabled() -> bool:
     """
     Read RED_TEAM_ENABLED from Airflow Variable (preferred) or env var (fallback).
     Airflow Variable takes precedence so ops can flip the switch without redeploying.
+    If Airflow cannot be read, red-teaming is off, whatever the env var says.
     Hard Rule #5: this is the canonical check — use nowhere else.
     """
-    try:
-        from airflow.models import Variable
-
-        val = Variable.get("RED_TEAM_ENABLED", default_var=None)
-        if val is not None:
-            return val.strip().lower() == "true"
-    except ImportError:
-        pass  # Not running inside Airflow
-    except Exception as exc:
-        logger.warning(
-            "airflow_variable_read_failed", variable="RED_TEAM_ENABLED", error=str(exc)
-        )
-    return os.getenv("RED_TEAM_ENABLED", "false").strip().lower() == "true"
+    return _read_flag("RED_TEAM_ENABLED", if_unreadable=False)
 
 
 def assert_red_team_enabled() -> None:
@@ -137,22 +176,11 @@ def get_dag_run_id(context: dict[str, Any] | None = None) -> str | None:
 
 
 def is_dry_run() -> bool:
-    """True when SYNTHETIC_INJECTION_DRY_RUN is set: events are logged, not sent."""
-    try:
-        from airflow.models import Variable
-
-        val = Variable.get("SYNTHETIC_INJECTION_DRY_RUN", default_var=None)
-        if val is not None:
-            return val.strip().lower() == "true"
-    except ImportError:
-        pass  # Not running inside Airflow
-    except Exception as exc:
-        logger.warning(
-            "airflow_variable_read_failed",
-            variable="SYNTHETIC_INJECTION_DRY_RUN",
-            error=str(exc),
-        )
-    return os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower() == "true"
+    """
+    True when SYNTHETIC_INJECTION_DRY_RUN is set: events are logged, not sent.
+    If Airflow cannot be read, this is a dry run, whatever the env var says.
+    """
+    return _read_flag("SYNTHETIC_INJECTION_DRY_RUN", if_unreadable=True)
 
 
 # ── Webhooks ───────────────────────────────────────────────────────────────────
