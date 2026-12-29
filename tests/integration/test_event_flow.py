@@ -365,6 +365,45 @@ def test_high_risk_ring_reaches_the_live_alert_feed() -> None:
     assert store.xlen(f"alerts:{tenant}") == 1
 
 
+def test_seeding_again_replaces_demo_data_and_keeps_real_data() -> None:
+    from api.routers.admin import _seed_neo4j
+    from ml.graph.schema import GraphDB
+
+    tenant, other = (f"it-{uuid.uuid4().hex[:8]}" for _ in range(2))
+    driver = GraphDB.get_driver()
+
+    def totals(tenant_id: str) -> dict[str, int]:
+        rows = GraphDB.run_query(
+            driver,
+            "MATCH (n {tenant_id: $tenant}) "
+            "RETURN labels(n)[0] AS label, count(*) AS n",
+            {"tenant": tenant_id},
+        )
+        return {row["label"]: row["n"] for row in rows}
+
+    try:
+        # A detected ring, and demo data from before the `demo` flag existed
+        GraphDB.run_query(
+            driver,
+            """
+            CREATE (:FraudRing {tenant_id: $tenant, ring_id: $real, risk_score: 0.9})
+                   -[:INCLUDES]->(:Account {tenant_id: $tenant, account_id: 'real'})
+            CREATE (:FraudRing {tenant_id: $tenant, ring_id: 'ring-old'})
+                   -[:INCLUDES]->(:Account {
+                     tenant_id: $tenant, account_id: 'old', created_at_ms: 1
+                   })
+            """,
+            {"tenant": tenant, "real": str(uuid.uuid4())},
+        )
+        _seed_neo4j(other)
+        for _ in range(2):
+            _seed_neo4j(tenant)
+        assert totals(tenant) == {"FraudRing": 5 + 1, "Account": 20 + 1}
+        assert totals(other) == {"FraudRing": 5, "Account": 20}
+    finally:
+        driver.close()
+
+
 def test_score_history_can_be_written_and_read() -> None:
     from api.schemas.immunity_score import ScoreComponents
     from api.services.score_calculator import ScoreCalculator

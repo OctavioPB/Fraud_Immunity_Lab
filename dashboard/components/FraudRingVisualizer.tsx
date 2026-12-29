@@ -10,7 +10,9 @@ interface Props {
 }
 
 const CANVAS_W = 900;
-const CANVAS_H = 420;
+const CANVAS_MIN_H = 420;
+// Tall enough for a ring to surround its score label
+const ROW_MIN_H = 150;
 const RING_PADDING = 80;
 
 function ringColor(score: number): string {
@@ -49,17 +51,20 @@ function computeLayout(rings: FraudRing[]): {
   nodes: NodePos[];
   edges: EdgePos[];
   centers: { cx: number; cy: number; ring: FraudRing }[];
+  height: number;
 } {
   const nodes: NodePos[] = [];
   const edges: EdgePos[] = [];
   const centers: { cx: number; cy: number; ring: FraudRing }[] = [];
 
-  if (rings.length === 0) return { nodes, edges, centers };
+  if (rings.length === 0) return { nodes, edges, centers, height: CANVAS_MIN_H };
 
-  const cols = Math.min(rings.length, 3);
+  const cols = Math.min(rings.length, rings.length <= 6 ? 3 : 5);
   const rows = Math.ceil(rings.length / cols);
   const cellW = (CANVAS_W - RING_PADDING * 2) / cols;
-  const cellH = (CANVAS_H - RING_PADDING * 2) / rows;
+  // The chart grows with the number of rows instead of shrinking the rings
+  const height = Math.max(CANVAS_MIN_H, RING_PADDING * 2 + rows * ROW_MIN_H);
+  const cellH = (height - RING_PADDING * 2) / rows;
 
   rings.forEach((ring, ri) => {
     const col = ri % cols;
@@ -104,12 +109,12 @@ function computeLayout(rings: FraudRing[]): {
     }
   });
 
-  return { nodes, edges, centers };
+  return { nodes, edges, centers, height };
 }
 
 export default function FraudRingVisualizer({ rings, available }: Props) {
   const [selectedRing, setSelectedRing] = useState<FraudRing | null>(null);
-  const { nodes, edges, centers } = useMemo(() => computeLayout(rings), [rings]);
+  const { nodes, edges, centers, height } = useMemo(() => computeLayout(rings), [rings]);
 
   const SIGNAL_LABELS: Record<string, string> = {
     unidirectional_flow: "Unidirectional Flow",
@@ -254,7 +259,7 @@ export default function FraudRingVisualizer({ rings, available }: Props) {
             </div>
           ) : (
             <svg
-              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+              viewBox={`0 0 ${CANVAS_W} ${height}`}
               width="100%"
               style={{ display: "block" }}
               aria-label={`Fraud ring network: ${rings.length} rings, ${nodes.length} accounts`}

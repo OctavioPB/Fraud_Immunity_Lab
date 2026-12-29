@@ -218,6 +218,42 @@ def _seed_alerts(tenant_id: str, rings: list[dict[str, Any]]) -> list[str]:
         return [f"Redis: demo alerts skipped — {exc}"]
 
 
+def _delete_demo_graph(driver: Any, tenant_id: str) -> None:  # noqa: ANN401
+    """
+    Remove earlier demo rings and accounts, and nothing else.
+
+    Demo data seeded before the `demo` flag existed is recognized by `created_at_ms`,
+    which only the seeder sets, and by the "ring-" prefix, which detected rings lack.
+    """
+    from ml.graph.schema import GraphDB  # type: ignore[import]
+
+    # Demo accounts only pay each other, so a ring that contains one is a demo ring
+    # or was detected in demo data
+    GraphDB.run_query(
+        driver,
+        """
+        MATCH (r:FraudRing {tenant_id: $tenant_id})
+        WHERE r.demo = true
+           OR r.ring_id STARTS WITH 'ring-'
+           OR EXISTS {
+             MATCH (r)-[:INCLUDES]->(a:Account)
+             WHERE a.demo = true OR a.created_at_ms IS NOT NULL
+           }
+        DETACH DELETE r
+        """,
+        {"tenant_id": tenant_id},
+    )
+    GraphDB.run_query(
+        driver,
+        """
+        MATCH (a:Account {tenant_id: $tenant_id})
+        WHERE a.demo = true OR a.created_at_ms IS NOT NULL
+        DETACH DELETE a
+        """,
+        {"tenant_id": tenant_id},
+    )
+
+
 def _seed_neo4j(tenant_id: str) -> list[str]:
     steps: list[str] = []
     try:
@@ -225,6 +261,9 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
 
         driver = GraphDB.get_driver()
         now_ms = int(time.time() * 1000)
+
+        _delete_demo_graph(driver, tenant_id)
+        steps.append("Neo4j: removed earlier demo data")
 
         # 20 synthetic Account nodes
         accounts = [f"tok_{uuid.uuid4().hex[:8]}" for _ in range(20)]
@@ -234,6 +273,7 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
             UNWIND $accounts AS acc_id
             MERGE (a:Account {account_id: acc_id, tenant_id: $tenant_id})
             SET a.synthetic     = true,
+                a.demo          = true,
                 a.label         = 'unknown',
                 a.created_at_ms = $now_ms
             """,
@@ -315,6 +355,7 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
                 SET r.risk_score    = $risk_score,
                     r.signals       = $signals,
                     r.synthetic      = true,
+                    r.demo           = true,
                     r.detected_at    = $now_ms
                 WITH r
                 UNWIND $members AS acc_id
@@ -442,7 +483,8 @@ async def reset_database(request: Request) -> dict:
     description=(
         "Populates Redis detection metrics, Neo4j fraud graph nodes, and PostgreSQL "
         "score history with realistic synthetic data for the authenticated tenant. "
-        "Safe to call repeatedly — Neo4j uses MERGE, PostgreSQL uses ON CONFLICT DO NOTHING."
+        "Safe to call repeatedly — earlier demo rings, accounts and alerts are replaced, "
+        "and PostgreSQL uses ON CONFLICT DO NOTHING."
     ),
 )
 async def seed_database(request: Request) -> dict:
