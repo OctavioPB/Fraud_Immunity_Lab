@@ -32,7 +32,6 @@ Secrets: Kafka + OpenAI credentials come from Airflow Connections
 import json
 import os
 import random
-import time
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +44,6 @@ from red_team.dags.shared.dag_utils import (
     get_budget_cap_usd,
     get_dag_run_id,
     get_red_team_enabled,
-    is_dry_run,
 )
 
 _SCENARIOS_DIR = Path(__file__).parent.parent / "scenarios"
@@ -140,9 +138,8 @@ def attack_orchestrator() -> None:
             chosen = random.choice(yaml_files).name
 
         import structlog
-        structlog.get_logger(__name__).info(
-            "scenario_selected", scenario_yaml=chosen
-        )
+
+        structlog.get_logger(__name__).info("scenario_selected", scenario_yaml=chosen)
         return chosen
 
     @task(task_id="generate_synthetic_fraud")
@@ -154,12 +151,13 @@ def attack_orchestrator() -> None:
         assert_red_team_enabled()
 
         import os as _os
+
         _os.environ["OPENAI_API_KEY"] = _os.getenv("OPENAI_API_KEY", "")
 
-        from red_team.scenarios.schema import load_scenario
-        from red_team.agents.phishing_agent import PhishingAgent
-        from red_team.agents.laundering_agent import LaunderingAgent
         from red_team.agents.account_takeover_agent import AccountTakeoverAgent
+        from red_team.agents.laundering_agent import LaunderingAgent
+        from red_team.agents.phishing_agent import PhishingAgent
+        from red_team.scenarios.schema import load_scenario
 
         scenario_cfg = load_scenario(_SCENARIOS_DIR / scenario_yaml)
         budget = get_budget_cap_usd()
@@ -187,6 +185,7 @@ def attack_orchestrator() -> None:
         )
 
         import structlog
+
         structlog.get_logger(__name__).info(
             "scenario_generated_in_dag",
             scenario_id=generated.scenario_id,
@@ -209,8 +208,9 @@ def attack_orchestrator() -> None:
         """
         assert_red_team_enabled()
 
-        from red_team.agents.validators import validate_and_sanitize
         import structlog
+
+        from red_team.agents.validators import validate_and_sanitize
 
         scenario_id = generation_result["scenario_id"]
         data = json.loads(generation_result["scenario_json"])
@@ -310,7 +310,6 @@ def attack_orchestrator() -> None:
         Sprint 6: also triggers community detection on the injected graph.
         """
         import structlog
-        from red_team.dags.shared.kafka_injector import _ATTACK_TYPE_TO_EVENTS
 
         log = structlog.get_logger(__name__)
 
@@ -322,7 +321,7 @@ def attack_orchestrator() -> None:
         # the kafka_injector account pool which is transient per DAG run.
         scenario_dict: dict[str, Any] = {
             "scenario_id": scenario_id,
-            "attack_type": "unknown",       # enriched below if possible
+            "attack_type": "unknown",  # enriched below if possible
             "target_segment": "retail_banking",
             "transaction_pattern": {},
         }
@@ -330,10 +329,11 @@ def attack_orchestrator() -> None:
         # Generate representative synthetic account tokens for this eval run
         # (in production these are the actual tokens from inject_to_kafka).
         from ml.embeddings.pii_tokenizer import PIITokenizer
+
         tokenizer = PIITokenizer()
         eval_account_tokens = [
             tokenizer.tokenize(f"eval_{scenario_id}_account_{i}")
-            for i in range(5)   # evaluate against 5 representative accounts
+            for i in range(5)  # evaluate against 5 representative accounts
         ]
 
         try:
@@ -375,7 +375,11 @@ def attack_orchestrator() -> None:
                 error=str(exc),
                 note="Pinecone/Celery not available in this environment",
             )
-            return {"scenario_id": scenario_id, "eval_status": "unavailable", "error": str(exc)}
+            return {
+                "scenario_id": scenario_id,
+                "eval_status": "unavailable",
+                "error": str(exc),
+            }
 
     # ── Task wiring ────────────────────────────────────────────────────────────
     dag_run_id = check_kill_switch()

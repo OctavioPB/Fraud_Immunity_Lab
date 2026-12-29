@@ -28,13 +28,12 @@ export default async function DashboardPage() {
   const token = cookieStore.get("access_token")?.value ?? "";
   const tenantId = cookieStore.get("tenant_id")?.value ?? "default";
 
-  const [scoreResult, historyResult, coverageResult, ringsResult] =
-    await Promise.allSettled([
-      fetchImmunityScore(tenantId, token),
-      fetchScoreHistory(30, tenantId, token),
-      fetchScenarioCoverage(tenantId, token),
-      fetchFraudRings(tenantId, token),
-    ]);
+  const [scoreResult, historyResult, coverageResult, ringsResult] = await Promise.allSettled([
+    fetchImmunityScore(tenantId, token),
+    fetchScoreHistory(30, tenantId, token),
+    fetchScenarioCoverage(tenantId, token),
+    fetchFraudRings(tenantId, token),
+  ]);
 
   const score: ImmunityScoreResponse | null =
     scoreResult.status === "fulfilled" ? scoreResult.value : null;

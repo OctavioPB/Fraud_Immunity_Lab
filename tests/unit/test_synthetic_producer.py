@@ -106,12 +106,14 @@ class TestEventStructure:
     ) -> None:
         """device_id is derived from fingerprint — reproducible for the same input."""
         import uuid
+
         record = producer.build_device()
         expected = str(uuid.uuid5(uuid.NAMESPACE_DNS, record["fingerprint"]))
         assert record["device_id"] == expected
 
     def test_account_id_is_valid_uuid(self, producer: SyntheticProducer) -> None:
         import uuid
+
         record = producer.build_transaction()
         uuid.UUID(record["account_id"])  # raises ValueError if not valid
 

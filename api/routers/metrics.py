@@ -65,8 +65,7 @@ def _get_consumer_lag() -> dict[str, dict[str, int]]:
         for topic in watched_topics:
             if topic in meta.topics:
                 partitions_by_topic[topic] = [
-                    TopicPartition(topic, p)
-                    for p in meta.topics[topic].partitions
+                    TopicPartition(topic, p) for p in meta.topics[topic].partitions
                 ]
 
         if not partitions_by_topic:

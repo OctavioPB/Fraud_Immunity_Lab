@@ -1,8 +1,5 @@
 import type { CSSProperties } from "react";
-import type {
-  ScenarioCoverageResponse,
-  AttackTypeCoverage,
-} from "@/lib/api";
+import type { ScenarioCoverageResponse, AttackTypeCoverage } from "@/lib/api";
 
 interface Props {
   coverage: ScenarioCoverageResponse | null;
@@ -21,11 +18,7 @@ const ATTACK_TYPE_LABELS: Record<string, string> = {
   friendly_fraud: "Friendly Fraud",
 };
 
-function Rule6Badge({
-  passed,
-}: {
-  passed: boolean | null | undefined;
-}) {
+function Rule6Badge({ passed }: { passed: boolean | null | undefined }) {
   if (passed === null || passed === undefined) {
     return (
       <span
@@ -77,15 +70,10 @@ function Rule6Badge({
 
 function RecallBar({ recall }: { recall: number | null | undefined }) {
   if (recall === null || recall === undefined) {
-    return (
-      <span style={{ color: "var(--mid)", fontFamily: "var(--fb)", fontSize: 12 }}>
-        —
-      </span>
-    );
+    return <span style={{ color: "var(--mid)", fontFamily: "var(--fb)", fontSize: 12 }}>—</span>;
   }
   const pct = Math.round(recall * 100);
-  const color =
-    pct >= 90 ? "#27B97C" : pct >= 70 ? "#F07020" : "#E03448";
+  const color = pct >= 90 ? "#27B97C" : pct >= 70 ? "#F07020" : "#E03448";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <div
@@ -209,9 +197,7 @@ function StatusCell({ row }: { row: AttackTypeCoverage }) {
 }
 
 export default function AttackScenarioMap({ coverage }: Props) {
-  const covFraction = coverage
-    ? Math.round(coverage.coverage_fraction * 100)
-    : null;
+  const covFraction = coverage ? Math.round(coverage.coverage_fraction * 100) : null;
 
   return (
     <section
@@ -268,8 +254,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
               lineHeight: 1.25,
             }}
           >
-            Attack{" "}
-            <em style={{ fontStyle: "italic" }}>Scenario</em> Map
+            Attack <em style={{ fontStyle: "italic" }}>Scenario</em> Map
           </h2>
           <p
             style={{
@@ -303,12 +288,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
                 fontFamily: "'Fraunces', Georgia, serif",
                 fontSize: 28,
                 fontWeight: 300,
-                color:
-                  covFraction >= 80
-                    ? "#27B97C"
-                    : covFraction >= 50
-                    ? "#F07020"
-                    : "#E03448",
+                color: covFraction >= 80 ? "#27B97C" : covFraction >= 50 ? "#F07020" : "#E03448",
                 lineHeight: 1,
               }}
             >
@@ -384,8 +364,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
                 <tr
                   key={row.attack_type}
                   style={{
-                    backgroundColor:
-                      i % 2 === 0 ? "var(--white)" : "var(--primary-10)",
+                    backgroundColor: i % 2 === 0 ? "var(--white)" : "var(--primary-10)",
                     borderBottom: "1px solid var(--primary-10)",
                   }}
                 >
@@ -420,10 +399,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
                       style={{
                         fontFamily: "var(--fb)",
                         fontSize: 13,
-                        color:
-                          row.scenario_count === 0
-                            ? "#E03448"
-                            : "var(--dark)",
+                        color: row.scenario_count === 0 ? "#E03448" : "var(--dark)",
                         fontWeight: row.scenario_count === 0 ? 600 : 400,
                       }}
                     >
@@ -448,10 +424,10 @@ export default function AttackScenarioMap({ coverage }: Props) {
                       }}
                     >
                       {row.last_tested_ms
-                        ? new Date(row.last_tested_ms).toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric" }
-                          )
+                        ? new Date(row.last_tested_ms).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })
                         : "Never"}
                     </span>
                   </td>

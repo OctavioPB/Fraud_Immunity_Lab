@@ -21,16 +21,10 @@ logger = structlog.get_logger(__name__)
 # Ordered from most-specific to least-specific to avoid false-positive cascades.
 _PII_PATTERNS: dict[str, re.Pattern[str]] = {
     "ssn": re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
-    "credit_card": re.compile(
-        r"\b(?:\d{4}[\s\-]?){3}\d{4}\b"
-    ),
+    "credit_card": re.compile(r"\b(?:\d{4}[\s\-]?){3}\d{4}\b"),
     "iban": re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"),
-    "email": re.compile(
-        r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"
-    ),
-    "phone_us": re.compile(
-        r"\b(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}\b"
-    ),
+    "email": re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),
+    "phone_us": re.compile(r"\b(\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}\b"),
     "account_number": re.compile(r"\b\d{8,17}\b"),  # bank account-length numerics
 }
 
@@ -96,9 +90,7 @@ def validate_schema(data: dict[str, Any]) -> ValidationResult:
         return ValidationResult(valid=True, errors=[], pii_found={})
     except ImportError:
         # Fallback: manual required-field check when jsonschema is unavailable
-        missing = [
-            f for f in SCENARIO_JSON_SCHEMA["required"] if f not in data
-        ]
+        missing = [f for f in SCENARIO_JSON_SCHEMA["required"] if f not in data]
         if missing:
             return ValidationResult(
                 valid=False,

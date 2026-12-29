@@ -23,7 +23,7 @@ Exempted paths (no auth required):
 
 import os
 import time
-from typing import Callable
+from collections.abc import Callable
 
 import structlog
 from fastapi import Request, Response
@@ -59,9 +59,7 @@ def _decode_token(token: str) -> dict:
     try:
         import jwt as pyjwt  # type: ignore[import]
     except ImportError:
-        raise RuntimeError(
-            "PyJWT not installed. Run: pip install PyJWT"
-        )
+        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT")
 
     payload = pyjwt.decode(
         token,
@@ -108,7 +106,9 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if not auth_header.startswith("Bearer "):
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Authorization header missing or malformed. Expected: Bearer <token>"},
+                content={
+                    "detail": "Authorization header missing or malformed. Expected: Bearer <token>"
+                },
             )
 
         token = auth_header.removeprefix("Bearer ").strip()

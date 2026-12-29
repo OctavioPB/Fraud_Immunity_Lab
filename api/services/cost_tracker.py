@@ -117,11 +117,19 @@ class CostTracker:
 
         # Update Prometheus counters (best-effort — never block the pipeline)
         try:
-            from api.observability import LLM_COST_USD_TOTAL, LLM_TOKENS_TOTAL, LLM_CALLS_TOTAL  # noqa: PLC0415
+            from api.observability import (  # noqa: PLC0415
+                LLM_CALLS_TOTAL,
+                LLM_COST_USD_TOTAL,
+                LLM_TOKENS_TOTAL,
+            )
 
             LLM_COST_USD_TOTAL.labels(tenant_id=tenant_id, model=model).inc(cost)
-            LLM_TOKENS_TOTAL.labels(tenant_id=tenant_id, model=model, token_type="prompt").inc(prompt_tokens)
-            LLM_TOKENS_TOTAL.labels(tenant_id=tenant_id, model=model, token_type="completion").inc(completion_tokens)
+            LLM_TOKENS_TOTAL.labels(
+                tenant_id=tenant_id, model=model, token_type="prompt"
+            ).inc(prompt_tokens)
+            LLM_TOKENS_TOTAL.labels(
+                tenant_id=tenant_id, model=model, token_type="completion"
+            ).inc(completion_tokens)
             LLM_CALLS_TOTAL.labels(tenant_id=tenant_id, model=model).inc()
         except Exception:
             pass
@@ -149,7 +157,9 @@ class CostTracker:
             conn.close()
             return float(row[0]) if row else 0.0
         except Exception as exc:
-            log.warning("monthly_spend_query_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "monthly_spend_query_failed", tenant_id=tenant_id, error=str(exc)
+            )
             return 0.0
 
     def check_budget_alert(
@@ -219,4 +229,9 @@ class CostTracker:
             }
         except Exception as exc:
             log.warning("spend_summary_failed", tenant_id=tenant_id, error=str(exc))
-            return {"tenant_id": tenant_id, "days": days, "total_usd": 0.0, "by_model": []}
+            return {
+                "tenant_id": tenant_id,
+                "days": days,
+                "total_usd": 0.0,
+                "by_model": [],
+            }

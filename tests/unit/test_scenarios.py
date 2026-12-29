@@ -26,9 +26,9 @@ class TestSeedScenarios:
 
     def test_all_scenarios_load(self) -> None:
         scenarios = load_all_scenarios(_SCENARIOS_DIR)
-        assert len(scenarios) >= 10, (
-            f"Expected ≥ 10 seed scenarios, got {len(scenarios)}"
-        )
+        assert (
+            len(scenarios) >= 10
+        ), f"Expected ≥ 10 seed scenarios, got {len(scenarios)}"
 
     def test_all_scenarios_have_required_fields(self) -> None:
         for s in load_all_scenarios(_SCENARIOS_DIR):
@@ -44,23 +44,23 @@ class TestSeedScenarios:
     def test_all_scenarios_have_synthetic_detection_signals(self) -> None:
         """Every scenario must define at least one detection signal."""
         for s in load_all_scenarios(_SCENARIOS_DIR):
-            assert s.expected_detection_signals, (
-                f"Scenario '{s.name}' has no expected_detection_signals"
-            )
+            assert (
+                s.expected_detection_signals
+            ), f"Scenario '{s.name}' has no expected_detection_signals"
 
     def test_scenario_attack_types_are_varied(self) -> None:
         scenarios = load_all_scenarios(_SCENARIOS_DIR)
         types = {s.attack_type for s in scenarios}
-        assert len(types) >= 5, (
-            f"Expected ≥ 5 distinct attack types, got {len(types)}: {types}"
-        )
+        assert (
+            len(types) >= 5
+        ), f"Expected ≥ 5 distinct attack types, got {len(types)}: {types}"
 
     def test_complexity_distribution_reasonable(self) -> None:
         scenarios = load_all_scenarios(_SCENARIOS_DIR)
         complexities = [s.complexity for s in scenarios]
-        assert "high" in complexities or "critical" in complexities, (
-            "No high-complexity scenarios — red team coverage gap"
-        )
+        assert (
+            "high" in complexities or "critical" in complexities
+        ), "No high-complexity scenarios — red team coverage gap"
 
     def test_individual_yaml_files_by_name(self) -> None:
         expected_files = [

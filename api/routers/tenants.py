@@ -12,9 +12,13 @@ GET    /tenants/{tenant_id}/budget-alert  Check 80% budget threshold
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api.schemas.tenants import TenantCreateRequest, TenantResponse, TenantProvisioningStatus
-from api.services.tenant_provisioner import TenantProvisioner
+from api.schemas.tenants import (
+    TenantCreateRequest,
+    TenantProvisioningStatus,
+    TenantResponse,
+)
 from api.services.cost_tracker import CostTracker
+from api.services.tenant_provisioner import TenantProvisioner
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 

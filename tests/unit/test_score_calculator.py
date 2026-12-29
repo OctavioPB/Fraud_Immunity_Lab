@@ -13,9 +13,9 @@ import pytest
 
 from api.schemas.immunity_score import ScoreComponents
 from api.services.score_calculator import (
+    _CANONICAL_ATTACK_TYPES,
     ScoreCalculator,
     ScoreInputs,
-    _CANONICAL_ATTACK_TYPES,
 )
 
 
@@ -169,6 +169,7 @@ class TestComponentsToScore:
 
     def test_score_range_is_0_to_100(self) -> None:
         import random
+
         for _ in range(20):
             comps = ScoreComponents(
                 detection_coverage=random.random(),
@@ -189,6 +190,7 @@ class TestGetScore:
 
         if cached_payload is not None:
             import json
+
             mock_redis.get.return_value = json.dumps(cached_payload)
         else:
             mock_redis.get.return_value = None
@@ -198,7 +200,6 @@ class TestGetScore:
         return calc
 
     def test_cache_hit_returns_cached_payload(self) -> None:
-        import json
         cached = {
             "tenant_id": "test",
             "score": 78.5,
@@ -220,11 +221,23 @@ class TestGetScore:
     def test_cache_miss_computes_score(self) -> None:
         calc = self._make_calculator_with_mocked_redis(cached_payload=None)
         # Mock all data fetchers to avoid real network calls
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value={at: 0.95 for at in _CANONICAL_ATTACK_TYPES}), \
-             mock.patch.object(calc, "_fetch_false_positive_rate", return_value=(0.02, 100)), \
-             mock.patch.object(calc, "_fetch_profile_freshness", return_value=(50, 48)), \
-             mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set(_CANONICAL_ATTACK_TYPES)), \
-             mock.patch.object(calc, "_persist_score"):
+        with (
+            mock.patch.object(
+                calc,
+                "_fetch_detection_recalls",
+                return_value={at: 0.95 for at in _CANONICAL_ATTACK_TYPES},
+            ),
+            mock.patch.object(
+                calc, "_fetch_false_positive_rate", return_value=(0.02, 100)
+            ),
+            mock.patch.object(calc, "_fetch_profile_freshness", return_value=(50, 48)),
+            mock.patch.object(
+                calc,
+                "_fetch_scenario_diversity",
+                return_value=set(_CANONICAL_ATTACK_TYPES),
+            ),
+            mock.patch.object(calc, "_persist_score"),
+        ):
             payload, cache_hit = calc.get_score("test-tenant")
 
         assert cache_hit is False
@@ -233,14 +246,25 @@ class TestGetScore:
 
     def test_score_response_has_required_fields(self) -> None:
         calc = self._make_calculator_with_mocked_redis(cached_payload=None)
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value={}), \
-             mock.patch.object(calc, "_fetch_false_positive_rate", return_value=(0.0, 0)), \
-             mock.patch.object(calc, "_fetch_profile_freshness", return_value=(0, 0)), \
-             mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set()), \
-             mock.patch.object(calc, "_persist_score"):
+        with (
+            mock.patch.object(calc, "_fetch_detection_recalls", return_value={}),
+            mock.patch.object(
+                calc, "_fetch_false_positive_rate", return_value=(0.0, 0)
+            ),
+            mock.patch.object(calc, "_fetch_profile_freshness", return_value=(0, 0)),
+            mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set()),
+            mock.patch.object(calc, "_persist_score"),
+        ):
             payload, _ = calc.get_score("tenant-x")
 
-        for key in ("tenant_id", "score", "components", "computed_at_ms", "cache_hit", "version"):
+        for key in (
+            "tenant_id",
+            "score",
+            "components",
+            "computed_at_ms",
+            "cache_hit",
+            "version",
+        ):
             assert key in payload, f"Missing key: {key}"
 
 
@@ -328,8 +352,12 @@ class TestBuildScenarioCoverage:
         calc._redis = mock_redis
 
         full_recalls = {at: 0.95 for at in _CANONICAL_ATTACK_TYPES}
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value=full_recalls):
+        with mock.patch.object(
+            calc, "_fetch_detection_recalls", return_value=full_recalls
+        ):
             coverage = calc.build_scenario_coverage("tenant-good")
 
         for item in coverage:
-            assert item.recommended is False, f"{item.attack_type} should not be recommended"
+            assert (
+                item.recommended is False
+            ), f"{item.attack_type} should not be recommended"

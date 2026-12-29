@@ -83,13 +83,20 @@ def inject_scenario(
 
     # Use a shared account pool so events across types are linked
     import uuid
+
     account_pool = [str(uuid.uuid4()) for _ in range(max(3, mix["transactions"] // 2))]
 
     # ── Inject events by type ─────────────────────────────────────────────────
 
-    logins_n = _inject_logins(producer, attack_type, mix["logins"], account_pool, extra_meta)
-    txns_n = _inject_transactions(producer, attack_type, mix["transactions"], account_pool, extra_meta)
-    devices_n = _inject_devices(producer, attack_type, mix["devices"], account_pool, extra_meta)
+    logins_n = _inject_logins(
+        producer, attack_type, mix["logins"], account_pool, extra_meta
+    )
+    txns_n = _inject_transactions(
+        producer, attack_type, mix["transactions"], account_pool, extra_meta
+    )
+    devices_n = _inject_devices(
+        producer, attack_type, mix["devices"], account_pool, extra_meta
+    )
 
     # produce() only queues; without this, events are lost when the task exits
     producer.flush()
@@ -174,7 +181,9 @@ def _inject_transactions(
         else:
             amount = None  # random
 
-        channel = "card_not_present" if attack_type in ("card_fraud", "phishing") else None
+        channel = (
+            "card_not_present" if attack_type in ("card_fraud", "phishing") else None
+        )
 
         record = producer.build_transaction(
             account_id=random.choice(account_pool),

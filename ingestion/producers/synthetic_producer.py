@@ -60,7 +60,9 @@ class SyntheticProducer:
 
     def __init__(self) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-        self._dry_run = os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        self._dry_run = (
+            os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        )
 
         self._tx_topic = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")
         self._login_topic = os.getenv("KAFKA_TOPIC_LOGINS", "logins")
@@ -112,7 +114,9 @@ class SyntheticProducer:
             "transaction_id": str(uuid.uuid4()),
             "account_id": account_id or self._new_account_id(),
             "amount": (
-                amount if amount is not None else round(random.uniform(1.00, 9999.99), 2)
+                amount
+                if amount is not None
+                else round(random.uniform(1.00, 9999.99), 2)
             ),
             "currency": random.choice(_CURRENCIES),
             "merchant_id": str(uuid.uuid4()),
@@ -158,9 +162,7 @@ class SyntheticProducer:
         event_type: str | None = None,
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        fingerprint = hashlib.sha256(
-            str(uuid.uuid4()).encode()
-        ).hexdigest()
+        fingerprint = hashlib.sha256(str(uuid.uuid4()).encode()).hexdigest()
         metadata = {**_SYNTHETIC_METADATA, **(extra_metadata or {})}
         return {
             "device_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, fingerprint)),
@@ -175,7 +177,9 @@ class SyntheticProducer:
 
     # ── Publishing ────────────────────────────────────────────────────────────
 
-    def _publish(self, topic: str, record: dict[str, Any], schema: Any, schema_id: int) -> None:
+    def _publish(
+        self, topic: str, record: dict[str, Any], schema: Any, schema_id: int
+    ) -> None:
         if self._dry_run:
             logger.info(
                 "dry_run_skipped",
@@ -205,7 +209,9 @@ class SyntheticProducer:
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         record = self.build_transaction(account_id, amount, extra_metadata)
-        self._publish(self._tx_topic, record, _TX_SCHEMA, getattr(self, "_tx_schema_id", 0))
+        self._publish(
+            self._tx_topic, record, _TX_SCHEMA, getattr(self, "_tx_schema_id", 0)
+        )
         return record
 
     def produce_login(
@@ -215,7 +221,12 @@ class SyntheticProducer:
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         record = self.build_login(account_id, success, extra_metadata)
-        self._publish(self._login_topic, record, _LOGIN_SCHEMA, getattr(self, "_login_schema_id", 0))
+        self._publish(
+            self._login_topic,
+            record,
+            _LOGIN_SCHEMA,
+            getattr(self, "_login_schema_id", 0),
+        )
         return record
 
     def produce_device(
@@ -226,7 +237,10 @@ class SyntheticProducer:
     ) -> dict[str, Any]:
         record = self.build_device(account_id, event_type, extra_metadata)
         self._publish(
-            self._device_topic, record, _DEVICE_SCHEMA, getattr(self, "_device_schema_id", 0)
+            self._device_topic,
+            record,
+            _DEVICE_SCHEMA,
+            getattr(self, "_device_schema_id", 0),
         )
         return record
 
@@ -238,11 +252,18 @@ class SyntheticProducer:
         account_pool: list[str] | None = None,
     ) -> ProducerStats:
         """Produce `count` synthetic transactions. Uses a shared account pool if provided."""
-        accounts = account_pool or [self._new_account_id() for _ in range(max(1, count // 10))]
+        accounts = account_pool or [
+            self._new_account_id() for _ in range(max(1, count // 10))
+        ]
         for _ in range(count):
             self.produce_transaction(account_id=random.choice(accounts))
         self._flush()
-        logger.info("burst_complete", event_type="transaction", count=count, stats=self._stats.__dict__)
+        logger.info(
+            "burst_complete",
+            event_type="transaction",
+            count=count,
+            stats=self._stats.__dict__,
+        )
         return self._stats
 
     def produce_mixed_burst(

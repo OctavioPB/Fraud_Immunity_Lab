@@ -64,15 +64,18 @@ _DEMO_RECALLS: dict[str, float] = {
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+
 def _redis_client() -> Any:
     try:
         import redis as redis_lib  # type: ignore[import]
+
         return redis_lib.from_url(_REDIS_URL, decode_responses=True)
     except ImportError:
         raise RuntimeError("redis package not installed. Run: pip install redis")
 
 
 # ── Reset ──────────────────────────────────────────────────────────────────────
+
 
 def _reset_redis(tenant_id: str) -> list[str]:
     r = _redis_client()
@@ -123,7 +126,9 @@ def _reset_postgres(tenant_id: str) -> list[str]:
             )
             deleted = cur.rowcount
         conn.close()
-        return [f"PostgreSQL: deleted {deleted} score history row(s) for tenant '{tenant_id}'"]
+        return [
+            f"PostgreSQL: deleted {deleted} score history row(s) for tenant '{tenant_id}'"
+        ]
     except ImportError:
         return ["PostgreSQL: skipped (psycopg2 not installed)"]
     except Exception as exc:
@@ -132,6 +137,7 @@ def _reset_postgres(tenant_id: str) -> list[str]:
 
 
 # ── Seed ───────────────────────────────────────────────────────────────────────
+
 
 def _seed_redis(tenant_id: str) -> list[str]:
     r = _redis_client()
@@ -146,8 +152,14 @@ def _seed_redis(tenant_id: str) -> list[str]:
         scenario_count = random.randint(1, 5)
 
         pipe.setex(f"detection_recall:{tenant_id}:{attack_type}", window_s, str(recall))
-        pipe.setex(f"last_scenario_run:{tenant_id}:{attack_type}", window_s, str(last_run_ms))
-        pipe.setex(f"scenario_count_30d:{tenant_id}:{attack_type}", window_s, str(scenario_count))
+        pipe.setex(
+            f"last_scenario_run:{tenant_id}:{attack_type}", window_s, str(last_run_ms)
+        )
+        pipe.setex(
+            f"scenario_count_30d:{tenant_id}:{attack_type}",
+            window_s,
+            str(scenario_count),
+        )
         pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
 
     pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
@@ -283,10 +295,14 @@ def _seed_postgres(tenant_id: str) -> list[str]:
                 # Score climbs from ~62 to ~84 over the window with noise
                 base_score = 62.0 + (29 - day) * 0.73
                 score = round(min(100.0, base_score + random.uniform(-3.0, 3.0)), 2)
-                detection_coverage = round(min(1.0, 0.55 + (29 - day) * 0.012 + random.uniform(-0.05, 0.05)), 4)
+                detection_coverage = round(
+                    min(1.0, 0.55 + (29 - day) * 0.012 + random.uniform(-0.05, 0.05)), 4
+                )
                 fp_health = round(min(1.0, 0.92 + random.uniform(-0.04, 0.04)), 4)
                 freshness = round(min(1.0, 0.80 + random.uniform(-0.06, 0.06)), 4)
-                diversity = round(min(1.0, 0.60 + (29 - day) * 0.013 + random.uniform(-0.03, 0.03)), 4)
+                diversity = round(
+                    min(1.0, 0.60 + (29 - day) * 0.013 + random.uniform(-0.03, 0.03)), 4
+                )
                 recorded_at_ms = now_ms - day * 86_400_000
 
                 cur.execute(
@@ -309,7 +325,9 @@ def _seed_postgres(tenant_id: str) -> list[str]:
                 )
                 rows_inserted += cur.rowcount
         conn.close()
-        return [f"PostgreSQL: inserted {rows_inserted} score history row(s) (30-day trend)"]
+        return [
+            f"PostgreSQL: inserted {rows_inserted} score history row(s) (30-day trend)"
+        ]
     except ImportError:
         return ["PostgreSQL: skipped (psycopg2 not installed)"]
     except Exception as exc:
@@ -318,6 +336,7 @@ def _seed_postgres(tenant_id: str) -> list[str]:
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
+
 
 @router.post(
     "/reset",
@@ -346,8 +365,15 @@ async def reset_database(request: Request) -> dict:
         except Exception as exc:
             errors.append(f"{label}: {exc}")
 
-    log.warning("admin_reset_completed", tenant_id=tenant_id, steps=steps, errors=errors)
-    return {"tenant_id": tenant_id, "steps": steps, "errors": errors, "ok": len(errors) == 0}
+    log.warning(
+        "admin_reset_completed", tenant_id=tenant_id, steps=steps, errors=errors
+    )
+    return {
+        "tenant_id": tenant_id,
+        "steps": steps,
+        "errors": errors,
+        "ok": len(errors) == 0,
+    }
 
 
 @router.post(
@@ -378,4 +404,9 @@ async def seed_database(request: Request) -> dict:
             errors.append(f"{label}: {exc}")
 
     log.info("admin_seed_completed", tenant_id=tenant_id, steps=steps, errors=errors)
-    return {"tenant_id": tenant_id, "steps": steps, "errors": errors, "ok": len(errors) == 0}
+    return {
+        "tenant_id": tenant_id,
+        "steps": steps,
+        "errors": errors,
+        "ok": len(errors) == 0,
+    }

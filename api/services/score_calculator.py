@@ -115,6 +115,7 @@ class ScoreCalculator:
             return self._redis
         try:
             import redis as redis_lib  # type: ignore[import]
+
             self._redis = redis_lib.from_url(_REDIS_URL, decode_responses=True)
         except ImportError:
             raise RuntimeError("redis package not installed. Run: pip install redis")
@@ -127,6 +128,7 @@ class ScoreCalculator:
             return self._pinecone_index_clean
         try:
             from pinecone import Pinecone  # type: ignore[import]
+
             pc = Pinecone(api_key=self._pc_key)
             self._pinecone_index_clean = pc.Index(
                 os.getenv("PINECONE_INDEX_CLEAN", "clean-profiles")
@@ -330,6 +332,7 @@ class ScoreCalculator:
         """Write a score snapshot to the PostgreSQL time series table."""
         try:
             import psycopg2  # type: ignore[import]
+
             conn = psycopg2.connect(self._pg_conn)
             with conn, conn.cursor() as cur:
                 cur.execute(
@@ -368,7 +371,10 @@ class ScoreCalculator:
             import psycopg2.extras
 
             conn = psycopg2.connect(self._pg_conn)
-            with conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            with (
+                conn,
+                conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur,
+            ):
                 cur.execute(
                     """
                     SELECT score, detection_coverage, false_positive_health,
@@ -490,9 +496,7 @@ class ScoreCalculator:
 
         return payload, False
 
-    def get_history(
-        self, tenant_id: str, days: int = 30
-    ) -> list[dict[str, Any]]:
+    def get_history(self, tenant_id: str, days: int = 30) -> list[dict[str, Any]]:
         """Fetch historical score time series from PostgreSQL."""
         return self._fetch_history(tenant_id, days)
 

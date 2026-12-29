@@ -21,7 +21,7 @@ Secrets: SMTP credentials from Airflow Connection 'smtp_default'.
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from airflow.decorators import dag, task
@@ -62,8 +62,10 @@ def weekly_report_dag():
     @task
     def list_active_tenants() -> list[dict[str, Any]]:
         """Fetch all active tenants from PostgreSQL."""
-        from api.services.tenant_provisioner import TenantProvisioner
         import structlog
+
+        from api.services.tenant_provisioner import TenantProvisioner
+
         log = structlog.get_logger(__name__)
 
         provisioner = TenantProvisioner()
@@ -82,17 +84,17 @@ def weekly_report_dag():
         rather than making an HTTP round-trip, to avoid auth overhead in the DAG.
         """
         import structlog
+
         log = structlog.get_logger(__name__)
 
-        from api.services.score_calculator import ScoreCalculator
         from api.services.cost_tracker import CostTracker
-        from datetime import datetime, timezone
+        from api.services.score_calculator import ScoreCalculator
 
         calculator = ScoreCalculator()
         cost_tracker = CostTracker()
 
         reports: list[dict[str, Any]] = []
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         week_label = f"Week of {now.strftime('%B %d, %Y')}"
 
         for tenant in tenants:
@@ -104,32 +106,39 @@ def weekly_report_dag():
 
                 history_7d = calculator.get_history(tenant_id, days=7)
                 week_avg = (
-                    round(sum(p.get("score", 0) for p in history_7d) / len(history_7d), 1)
-                    if history_7d else current_score
+                    round(
+                        sum(p.get("score", 0) for p in history_7d) / len(history_7d), 1
+                    )
+                    if history_7d
+                    else current_score
                 )
 
                 spend = cost_tracker.get_monthly_spend(tenant_id)
                 budget = float(tenant.get("monthly_llm_budget_usd", 100.0))
 
                 scenario_coverage = calculator.build_scenario_coverage(tenant_id)
-                gaps = [s.attack_type for s in scenario_coverage if s.scenario_count == 0]
+                gaps = [
+                    s.attack_type for s in scenario_coverage if s.scenario_count == 0
+                ]
                 tested = sum(1 for s in scenario_coverage if s.scenario_count > 0)
 
-                reports.append({
-                    "tenant_id": tenant_id,
-                    "display_name": tenant.get("display_name", tenant_id),
-                    "week_label": week_label,
-                    "score": current_score,
-                    "week_avg": week_avg,
-                    "components": components,
-                    "gaps": gaps,
-                    "tested_attack_types": tested,
-                    "total_attack_types": len(scenario_coverage),
-                    "spend_usd": round(spend, 2),
-                    "budget_usd": budget,
-                    "contact_email": _get_tenant_email(tenant_id),
-                    "generated_at_ms": int(time.time() * 1000),
-                })
+                reports.append(
+                    {
+                        "tenant_id": tenant_id,
+                        "display_name": tenant.get("display_name", tenant_id),
+                        "week_label": week_label,
+                        "score": current_score,
+                        "week_avg": week_avg,
+                        "components": components,
+                        "gaps": gaps,
+                        "tested_attack_types": tested,
+                        "total_attack_types": len(scenario_coverage),
+                        "spend_usd": round(spend, 2),
+                        "budget_usd": budget,
+                        "contact_email": _get_tenant_email(tenant_id),
+                        "generated_at_ms": int(time.time() * 1000),
+                    }
+                )
 
                 log.info(
                     "weekly_report_generated",
@@ -138,7 +147,11 @@ def weekly_report_dag():
                 )
 
             except Exception as exc:
-                log.error("weekly_report_generation_failed", tenant_id=tenant_id, error=str(exc))
+                log.error(
+                    "weekly_report_generation_failed",
+                    tenant_id=tenant_id,
+                    error=str(exc),
+                )
 
         return reports
 
@@ -150,6 +163,7 @@ def weekly_report_dag():
         Per-tenant email failures are logged and skipped — never raise.
         """
         import structlog
+
         log = structlog.get_logger(__name__)
 
         delivered = 0
@@ -201,10 +215,12 @@ def weekly_report_dag():
 
 # ── Private helpers ────────────────────────────────────────────────────────────
 
+
 def _get_tenant_email(tenant_id: str) -> str:
     """Read tenant contact email from Airflow Variable or return empty string."""
     try:
         from airflow.models import Variable
+
         key = f"TENANT_{tenant_id.upper().replace('-', '_')}_CONTACT_EMAIL"
         return Variable.get(key, default_var="")
     except Exception:
@@ -214,7 +230,9 @@ def _get_tenant_email(tenant_id: str) -> str:
 def _send_report_email(report: dict[str, Any]) -> bool:
     """Send HTML email report via SMTP. Returns True on success."""
     import smtplib
+
     import structlog
+
     log = structlog.get_logger(__name__)
 
     smtp_host = os.getenv("SMTP_HOST", "")
@@ -235,11 +253,15 @@ def _send_report_email(report: dict[str, Any]) -> bool:
         score = report["score"]
         week_label = report["week_label"]
 
-        subject = f"Fraud Immunity Lab — Weekly Report: Score {score:.1f} | {week_label}"
+        subject = (
+            f"Fraud Immunity Lab — Weekly Report: Score {score:.1f} | {week_label}"
+        )
 
         components = report.get("components", {})
         gaps = report.get("gaps", [])
-        gaps_str = ", ".join(gaps[:3]) + (" …" if len(gaps) > 3 else "") if gaps else "None"
+        gaps_str = (
+            ", ".join(gaps[:3]) + (" …" if len(gaps) > 3 else "") if gaps else "None"
+        )
 
         html = f"""
         <html><body style="font-family: sans-serif; color: #111;">
@@ -277,22 +299,33 @@ def _send_report_email(report: dict[str, Any]) -> bool:
                 server.login(smtp_user, smtp_pass)
             server.sendmail(from_addr, [report["contact_email"]], msg.as_string())
 
-        log.info("weekly_report_email_sent", tenant_id=report["tenant_id"], to=report["contact_email"])
+        log.info(
+            "weekly_report_email_sent",
+            tenant_id=report["tenant_id"],
+            to=report["contact_email"],
+        )
         return True
 
     except Exception as exc:
-        log.error("weekly_report_email_failed", tenant_id=report.get("tenant_id"), error=str(exc))
+        log.error(
+            "weekly_report_email_failed",
+            tenant_id=report.get("tenant_id"),
+            error=str(exc),
+        )
         return False
 
 
 def _post_slack_digest(message: str) -> None:
     """Post the weekly digest to the internal Slack channel (best-effort)."""
     import urllib.request
+
     import structlog
+
     log = structlog.get_logger(__name__)
 
     try:
         from airflow.models import Variable
+
         webhook = Variable.get("WEEKLY_REPORT_SLACK_WEBHOOK", default_var="")
     except Exception:
         webhook = os.getenv("WEEKLY_REPORT_SLACK_WEBHOOK_URL", "")

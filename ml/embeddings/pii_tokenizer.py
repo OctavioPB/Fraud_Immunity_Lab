@@ -22,7 +22,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-
 # ── PII Detection Patterns ─────────────────────────────────────────────────────
 
 _PII_FIELD_NAMES: frozenset[str] = frozenset(
@@ -94,6 +93,7 @@ class PIITokenizer:
             self._secret = env_secret.encode()
         else:
             import structlog
+
             structlog.get_logger(__name__).warning(
                 "pii_token_secret_missing",
                 note="Using dev-only secret — set PII_TOKEN_SECRET in production",
@@ -165,7 +165,10 @@ class PIITokenizer:
                     f"{key}.{f}" for f in nested_report.tokenized_fields
                 )
                 report.detected_patterns.update(
-                    {f"{key}.{k}": v for k, v in nested_report.detected_patterns.items()}
+                    {
+                        f"{key}.{k}": v
+                        for k, v in nested_report.detected_patterns.items()
+                    }
                 )
             else:
                 safe[key] = val

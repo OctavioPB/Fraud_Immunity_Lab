@@ -6,11 +6,7 @@ export const metadata: Metadata = {
   description: "Sovereign Fraud Immunity & Synthetic Red-Teaming Dashboard",
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>

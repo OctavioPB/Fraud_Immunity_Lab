@@ -8,10 +8,7 @@ Covers:
   - Full validate_and_sanitize pipeline
 """
 
-import pytest
-
 from red_team.agents.validators import (
-    ValidationResult,
     scan_for_pii,
     strip_pii,
     validate_and_sanitize,
@@ -134,9 +131,7 @@ class TestValidateAndSanitize:
         assert result.valid is False
 
     def test_pii_detected_and_stripped(self) -> None:
-        data = _valid_scenario(
-            transaction_pattern={"contact": "attacker@evil.com"}
-        )
+        data = _valid_scenario(transaction_pattern={"contact": "attacker@evil.com"})
         result, sanitized = validate_and_sanitize(data)
         assert result.valid is True
         assert "attacker@evil.com" not in str(sanitized)

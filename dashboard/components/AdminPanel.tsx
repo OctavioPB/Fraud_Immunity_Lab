@@ -3,9 +3,7 @@
 import { useState, useCallback } from "react";
 
 const _API =
-  typeof window === "undefined"
-    ? ""
-    : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
+  typeof window === "undefined" ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
 
 type OpStatus = "idle" | "running" | "success" | "error";
 
@@ -299,8 +297,8 @@ function ActionCard({
               backgroundColor: isRunning
                 ? "var(--primary-60)"
                 : isDone
-                ? "var(--primary-80)"
-                : buttonColor,
+                  ? "var(--primary-80)"
+                  : buttonColor,
               color: "var(--white)",
               fontFamily: "var(--fb)",
               fontSize: 13,
@@ -310,11 +308,7 @@ function ActionCard({
               letterSpacing: "0.5px",
             }}
           >
-            {isRunning
-              ? "Working…"
-              : isDone
-              ? "Run again"
-              : buttonLabel}
+            {isRunning ? "Working…" : isDone ? "Run again" : buttonLabel}
           </button>
         )}
 
@@ -448,9 +442,9 @@ export default function AdminPanel() {
         >
           Scope
         </span>
-        All operations are scoped to your JWT tenant claim. You cannot read or
-        modify data belonging to other tenants. These controls are intended for
-        demo setup and local test environment management.
+        All operations are scoped to your JWT tenant claim. You cannot read or modify data belonging
+        to other tenants. These controls are intended for demo setup and local test environment
+        management.
       </div>
 
       {/* Action cards */}

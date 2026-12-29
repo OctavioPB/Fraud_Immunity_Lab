@@ -90,6 +90,7 @@ def profile_refresh_dag() -> None:
             {stale_count, high_activity_count, candidate_tokens, total_profiles_checked}
         """
         import structlog
+
         from ml.embeddings.pii_tokenizer import PIITokenizer
 
         log = structlog.get_logger(__name__)
@@ -138,8 +139,8 @@ def profile_refresh_dag() -> None:
         Returns:
             {rebuilt_count, skipped_count, error_count, account_tokens_rebuilt}
         """
-        import random
         import structlog
+
         from ml.embeddings.profile_builder import ProfileBuilder
 
         log = structlog.get_logger(__name__)
@@ -207,6 +208,7 @@ def profile_refresh_dag() -> None:
             {injected_count, failed_count}
         """
         import structlog
+
         from ml.embeddings.synthetic_profile_injector import SyntheticProfileInjector
 
         log = structlog.get_logger(__name__)
@@ -295,9 +297,7 @@ def profile_refresh_dag() -> None:
             "synthetic_injection_failures": failed_injections,
             "detection_recall_threshold": recall_threshold,
             "health_status": (
-                "degraded"
-                if (error_count > 0 or failed_injections > 0)
-                else "healthy"
+                "degraded" if (error_count > 0 or failed_injections > 0) else "healthy"
             ),
         }
 

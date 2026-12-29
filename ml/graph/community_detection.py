@@ -36,7 +36,7 @@ from typing import Any
 
 import structlog
 
-from ml.graph.schema import GraphDB, _NEO4J_DATABASE
+from ml.graph.schema import GraphDB
 
 log = structlog.get_logger(__name__)
 
@@ -153,11 +153,7 @@ def _compute_risk_score(
     if synthetic_ratio > 0.0:
         signals.append("synthetic_injection")
 
-    score = (
-        0.50 * laundering_score
-        + 0.30 * collusion_raw
-        + 0.20 * synthetic_ratio
-    )
+    score = 0.50 * laundering_score + 0.30 * collusion_raw + 0.20 * synthetic_ratio
     return min(1.0, round(score, 4)), signals
 
 
@@ -377,7 +373,9 @@ class CommunityDetector:
 
             total_flow = float(signals_data.get("total_flow") or 0.0)
             edge_count = int(signals_data.get("edge_count") or 0)
-            unidirectional_ratio = float(signals_data.get("unidirectional_ratio") or 0.0)
+            unidirectional_ratio = float(
+                signals_data.get("unidirectional_ratio") or 0.0
+            )
             shared_ip_count = int(signals_data.get("shared_ip_count") or 0)
             shared_device_count = int(signals_data.get("shared_device_count") or 0)
             synthetic_edge_count = int(signals_data.get("synthetic_edge_count") or 0)

@@ -91,6 +91,7 @@ def scenario_generator() -> None:
             type_counts[s.attack_type] = type_counts.get(s.attack_type, 0) + 1
 
         import structlog
+
         structlog.get_logger(__name__).info(
             "scenario_library_audit",
             total=len(existing),
@@ -111,10 +112,11 @@ def scenario_generator() -> None:
         """
         assert_red_team_enabled()
 
-        from red_team.agents.phishing_agent import PhishingAgent
-        from red_team.agents.laundering_agent import LaunderingAgent
-        from red_team.agents.account_takeover_agent import AccountTakeoverAgent
         import structlog
+
+        from red_team.agents.account_takeover_agent import AccountTakeoverAgent
+        from red_team.agents.laundering_agent import LaunderingAgent
+        from red_team.agents.phishing_agent import PhishingAgent
 
         log = structlog.get_logger(__name__)
         budget = get_budget_cap_usd()
@@ -134,10 +136,12 @@ def scenario_generator() -> None:
                         complexity="high",
                         target_segment=segment,
                     )
-                    results.append({
-                        "attack_type": attack_type,
-                        "scenario_json": scenario.model_dump_json(),
-                    })
+                    results.append(
+                        {
+                            "attack_type": attack_type,
+                            "scenario_json": scenario.model_dump_json(),
+                        }
+                    )
                     log.info(
                         "variant_generated",
                         attack_type=attack_type,
@@ -162,8 +166,8 @@ def scenario_generator() -> None:
         """
         assert_red_team_enabled()
 
-        import yaml
         import structlog
+        import yaml
 
         log = structlog.get_logger(__name__)
         date_tag = datetime.utcnow().strftime("%Y%m%d")
@@ -187,7 +191,9 @@ def scenario_generator() -> None:
                     "Review and rename before promoting to production library."
                 ),
                 "evasion_tactics": data.get("evasion_tactics", []),
-                "expected_detection_signals": data.get("expected_detection_signals", []),
+                "expected_detection_signals": data.get(
+                    "expected_detection_signals", []
+                ),
                 "parameters": data.get("transaction_pattern", {}),
                 "tags": ["generated", attack_type, date_tag],
             }
@@ -206,8 +212,9 @@ def scenario_generator() -> None:
         Log final coverage metrics after generation.
         Alert (via structlog warning) if any canonical attack type still has < 2 scenarios.
         """
-        from red_team.scenarios.schema import load_all_scenarios
         import structlog
+
+        from red_team.scenarios.schema import load_all_scenarios
 
         log = structlog.get_logger(__name__)
         all_scenarios = load_all_scenarios(_SCENARIOS_DIR)

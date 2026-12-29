@@ -30,7 +30,7 @@ export default function Nav({ tenantId }: NavProps) {
   const clientTenantId = useSyncExternalStore(
     subscribeToTenant,
     () => getTenantId() || tenantId,
-    () => tenantId,
+    () => tenantId
   );
   const pathname = usePathname();
   const router = useRouter();
@@ -123,8 +123,8 @@ export default function Nav({ tenantId }: NavProps) {
                 color: isActive
                   ? "var(--gold-light)"
                   : isInfoPage
-                  ? "rgba(255,255,255,0.25)"
-                  : "rgba(255,255,255,0.45)",
+                    ? "rgba(255,255,255,0.25)"
+                    : "rgba(255,255,255,0.45)",
                 cursor: "pointer",
                 fontFamily: "var(--fb)",
                 fontSize: 9,
@@ -141,7 +141,14 @@ export default function Nav({ tenantId }: NavProps) {
         })}
 
         {/* Separator */}
-        <div style={{ width: 1, height: 16, backgroundColor: "rgba(255,255,255,0.12)", margin: "0 4px" }} />
+        <div
+          style={{
+            width: 1,
+            height: 16,
+            backgroundColor: "rgba(255,255,255,0.12)",
+            margin: "0 4px",
+          }}
+        />
 
         {PAGE_LINKS.map(({ label, href }) => {
           const isActive = pathname === href;

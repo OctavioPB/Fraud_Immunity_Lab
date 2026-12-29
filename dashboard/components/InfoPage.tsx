@@ -65,10 +65,27 @@ const CAPABILITIES = [
 ];
 
 const SCORE_COMPONENTS = [
-  { weight: "40%", label: "Detection Coverage", description: "Fraction of canonical attack types with ≥90% recall in the last 30 days." },
-  { weight: "30%", label: "False-Positive Health", description: "1 minus the false-positive rate on legitimate transactions evaluated this cycle." },
-  { weight: "20%", label: "Model Freshness", description: "Share of behavioral profiles updated within the model staleness window." },
-  { weight: "10%", label: "Scenario Diversity", description: "Fraction of canonical attack types exercised by the red-team in the last 30 days." },
+  {
+    weight: "40%",
+    label: "Detection Coverage",
+    description: "Fraction of canonical attack types with ≥90% recall in the last 30 days.",
+  },
+  {
+    weight: "30%",
+    label: "False-Positive Health",
+    description: "1 minus the false-positive rate on legitimate transactions evaluated this cycle.",
+  },
+  {
+    weight: "20%",
+    label: "Model Freshness",
+    description: "Share of behavioral profiles updated within the model staleness window.",
+  },
+  {
+    weight: "10%",
+    label: "Scenario Diversity",
+    description:
+      "Fraction of canonical attack types exercised by the red-team in the last 30 days.",
+  },
 ];
 
 const BENEFITS = [
@@ -155,7 +172,15 @@ function CapabilityCard({ num, title, body }: { num: string; title: string; body
   );
 }
 
-function ScoreFormulaBar({ weight, label, description }: { weight: string; label: string; description: string }) {
+function ScoreFormulaBar({
+  weight,
+  label,
+  description,
+}: {
+  weight: string;
+  label: string;
+  description: string;
+}) {
   const pct = parseInt(weight);
   return (
     <div
@@ -294,17 +319,34 @@ function BusinessView() {
             maxWidth: 980,
           }}
         >
-          <p style={{ fontFamily: "var(--fb)", fontSize: 14, color: "#475569", lineHeight: 1.75, margin: 0 }}>
+          <p
+            style={{
+              fontFamily: "var(--fb)",
+              fontSize: 14,
+              color: "#475569",
+              lineHeight: 1.75,
+              margin: 0,
+            }}
+          >
             Financial institutions typically detect fraud after it occurs — they analyze production
             data for anomalous patterns and update models in response. This creates a window of
             exposure: the period between when a novel attack type first appears and when the
             detection system learns to catch it.
           </p>
-          <p style={{ fontFamily: "var(--fb)", fontSize: 14, color: "#475569", lineHeight: 1.75, margin: 0 }}>
-            The Fraud Immunity Lab inverts this cycle. Instead of waiting for attacks to materialize,
-            it generates synthetic versions of known fraud categories, runs them through the live
-            detection stack in a controlled environment, and measures whether each category is caught
-            at sufficient recall. The result is a continuously updated readiness score.
+          <p
+            style={{
+              fontFamily: "var(--fb)",
+              fontSize: 14,
+              color: "#475569",
+              lineHeight: 1.75,
+              margin: 0,
+            }}
+          >
+            The Fraud Immunity Lab inverts this cycle. Instead of waiting for attacks to
+            materialize, it generates synthetic versions of known fraud categories, runs them
+            through the live detection stack in a controlled environment, and measures whether each
+            category is caught at sufficient recall. The result is a continuously updated readiness
+            score.
           </p>
         </div>
       </section>
@@ -349,8 +391,7 @@ function BusinessView() {
             margin: "0 0 8px",
           }}
         >
-          How the score is{" "}
-          <em style={{ fontStyle: "italic", color: "var(--gold)" }}>computed</em>
+          How the score is <em style={{ fontStyle: "italic", color: "var(--gold)" }}>computed</em>
         </h2>
         <p
           style={{
@@ -444,133 +485,461 @@ function ArchitectureDiagram() {
         ] as const
       ).map(({ x, label, sub }) => (
         <g key={label}>
-          <rect x={x} y={16} width={196} height={44} rx={6} fill="#e0eaf4" stroke="#003366" strokeWidth="1" />
-          <text x={x + 98} y={32} textAnchor="middle" fill="#003366" fontSize={11} fontWeight={600}
-                fontFamily="'Plus Jakarta Sans', sans-serif">{label}</text>
-          <text x={x + 98} y={49} textAnchor="middle" fill="#336699" fontSize={9}
-                fontFamily="'Plus Jakarta Sans', sans-serif">{sub}</text>
+          <rect
+            x={x}
+            y={16}
+            width={196}
+            height={44}
+            rx={6}
+            fill="#e0eaf4"
+            stroke="#003366"
+            strokeWidth="1"
+          />
+          <text
+            x={x + 98}
+            y={32}
+            textAnchor="middle"
+            fill="#003366"
+            fontSize={11}
+            fontWeight={600}
+            fontFamily="'Plus Jakarta Sans', sans-serif"
+          >
+            {label}
+          </text>
+          <text
+            x={x + 98}
+            y={49}
+            textAnchor="middle"
+            fill="#336699"
+            fontSize={9}
+            fontFamily="'Plus Jakarta Sans', sans-serif"
+          >
+            {sub}
+          </text>
         </g>
       ))}
 
       {/* Source → Kafka connectors */}
       {[138, 400, 662].map((cx) => (
-        <line key={cx} x1={cx} y1={60} x2={cx} y2={92} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
+        <line
+          key={cx}
+          x1={cx}
+          y1={60}
+          x2={cx}
+          y2={92}
+          stroke="#99bbdd"
+          strokeWidth="1.5"
+          markerEnd="url(#arr-navy)"
+        />
       ))}
 
       {/* ── Kafka bus ── */}
       <rect x={10} y={96} width={780} height={52} rx={8} fill="#003366" />
-      <text x={400} y={117} textAnchor="middle" fill="white" fontSize={12} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif" letterSpacing="0.5">
+      <text
+        x={400}
+        y={117}
+        textAnchor="middle"
+        fill="white"
+        fontSize={12}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+        letterSpacing="0.5"
+      >
         Apache Kafka · Real-Time Event Streaming
       </text>
-      <text x={400} y={135} textAnchor="middle" fill="rgba(255,255,255,0.45)" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif" letterSpacing="0.5">
+      <text
+        x={400}
+        y={135}
+        textAnchor="middle"
+        fill="rgba(255,255,255,0.45)"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+        letterSpacing="0.5"
+      >
         topics: transactions · logins · devices · synthetic_audit (append-only)
       </text>
 
       {/* Kafka → track connectors */}
-      <line x1={200} y1={148} x2={200} y2={180} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
-      <line x1={600} y1={148} x2={600} y2={180} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
+      <line
+        x1={200}
+        y1={148}
+        x2={200}
+        y2={180}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
+      <line
+        x1={600}
+        y1={148}
+        x2={600}
+        y2={180}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
 
       {/* ── Detection track header ── */}
       <rect x={10} y={184} width={375} height={44} rx={6} fill="#1a4d80" />
-      <text x={197} y={203} textAnchor="middle" fill="white" fontSize={11} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Detection Pipeline</text>
-      <text x={197} y={219} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">FastAPI · Kafka Consumers</text>
+      <text
+        x={197}
+        y={203}
+        textAnchor="middle"
+        fill="white"
+        fontSize={11}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Detection Pipeline
+      </text>
+      <text
+        x={197}
+        y={219}
+        textAnchor="middle"
+        fill="rgba(255,255,255,0.5)"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        FastAPI · Kafka Consumers
+      </text>
 
       {/* Detection sub-boxes */}
       <rect x={10} y={236} width={182} height={40} rx={5} fill="#e0eaf4" />
-      <text x={101} y={252} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Pinecone</text>
-      <text x={101} y={267} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Vector Store · behavioral profiles</text>
+      <text
+        x={101}
+        y={252}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Pinecone
+      </text>
+      <text
+        x={101}
+        y={267}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Vector Store · behavioral profiles
+      </text>
 
       <rect x={203} y={236} width={182} height={40} rx={5} fill="#e0eaf4" />
-      <text x={294} y={252} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Neo4j + GDS</text>
-      <text x={294} y={267} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Graph DB · Louvain detection</text>
+      <text
+        x={294}
+        y={252}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Neo4j + GDS
+      </text>
+      <text
+        x={294}
+        y={267}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Graph DB · Louvain detection
+      </text>
 
       <rect x={10} y={284} width={375} height={40} rx={5} fill="#e0eaf4" />
-      <text x={197} y={300} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Isolation Forest</text>
-      <text x={197} y={315} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Behavioral anomaly detection · cosine drift measurement</text>
+      <text
+        x={197}
+        y={300}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Isolation Forest
+      </text>
+      <text
+        x={197}
+        y={315}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Behavioral anomaly detection · cosine drift measurement
+      </text>
 
       {/* ── Red-Team track header ── */}
       <rect x={415} y={184} width={375} height={44} rx={6} fill="#1a4d80" />
-      <text x={602} y={203} textAnchor="middle" fill="white" fontSize={11} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Red-Team Pipeline</text>
-      <text x={602} y={219} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Apache Airflow · DAG Orchestration</text>
+      <text
+        x={602}
+        y={203}
+        textAnchor="middle"
+        fill="white"
+        fontSize={11}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Red-Team Pipeline
+      </text>
+      <text
+        x={602}
+        y={219}
+        textAnchor="middle"
+        fill="rgba(255,255,255,0.5)"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Apache Airflow · DAG Orchestration
+      </text>
 
       {/* Red-team sub-boxes */}
       <rect x={415} y={236} width={375} height={40} rx={5} fill="#e0eaf4" />
-      <text x={602} y={252} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">GPT-4o Attacker Agents</text>
-      <text x={602} y={267} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">10 attack types · parameterized scenario configs</text>
+      <text
+        x={602}
+        y={252}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        GPT-4o Attacker Agents
+      </text>
+      <text
+        x={602}
+        y={267}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        10 attack types · parameterized scenario configs
+      </text>
 
       <rect x={415} y={284} width={375} height={40} rx={5} fill="#e0eaf4" />
-      <text x={602} y={300} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">synthetic_audit · Append-Only Log</text>
-      <text x={602} y={315} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">every event tagged &#123;synthetic: true&#125; · immutable</text>
+      <text
+        x={602}
+        y={300}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        synthetic_audit · Append-Only Log
+      </text>
+      <text
+        x={602}
+        y={315}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        every event tagged &#123;synthetic: true&#125; · immutable
+      </text>
 
       {/* ── Feedback loop: synthetic events re-injected into Kafka ── */}
-      <path d="M 790 304 Q 828 226 790 148" stroke="#c8982a" strokeWidth="1.5"
-            fill="none" strokeDasharray="5 3" markerEnd="url(#arr-gold)" />
-      <text x={816} y={228} textAnchor="middle" fill="#c8982a" fontSize={8}
-            fontFamily="'Plus Jakarta Sans', sans-serif" transform="rotate(-90 816 228)">
+      <path
+        d="M 790 304 Q 828 226 790 148"
+        stroke="#c8982a"
+        strokeWidth="1.5"
+        fill="none"
+        strokeDasharray="5 3"
+        markerEnd="url(#arr-gold)"
+      />
+      <text
+        x={816}
+        y={228}
+        textAnchor="middle"
+        fill="#c8982a"
+        fontSize={8}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+        transform="rotate(-90 816 228)"
+      >
         re-inject
       </text>
 
       {/* ── Convergence: tracks → Immunity Score ── */}
-      <line x1={197} y1={324} x2={285} y2={356} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
-      <line x1={602} y1={324} x2={515} y2={356} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
+      <line
+        x1={197}
+        y1={324}
+        x2={285}
+        y2={356}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
+      <line
+        x1={602}
+        y1={324}
+        x2={515}
+        y2={356}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
 
       {/* ── Immunity Score engine ── */}
       <rect x={190} y={360} width={420} height={52} rx={8} fill="#c8982a" />
-      <text x={400} y={381} textAnchor="middle" fill="#1c1c2e" fontSize={13} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Immunity Score Engine</text>
-      <text x={400} y={399} textAnchor="middle" fill="rgba(28,28,46,0.65)" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">
+      <text
+        x={400}
+        y={381}
+        textAnchor="middle"
+        fill="#1c1c2e"
+        fontSize={13}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Immunity Score Engine
+      </text>
+      <text
+        x={400}
+        y={399}
+        textAnchor="middle"
+        fill="rgba(28,28,46,0.65)"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
         0.40 × Coverage · 0.30 × FP Health · 0.20 × Freshness · 0.10 × Diversity
       </text>
 
       {/* Score → output */}
-      <line x1={400} y1={412} x2={400} y2={431} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
+      <line
+        x1={400}
+        y1={412}
+        x2={400}
+        y2={431}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
 
       {/* ── Output row ── */}
       <rect x={95} y={434} width={185} height={40} rx={5} fill="#e0eaf4" />
-      <text x={187} y={450} textAnchor="middle" fill="#003366" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Redis Cache</text>
-      <text x={187} y={464} textAnchor="middle" fill="#336699" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Score TTL · alert buffer</text>
+      <text
+        x={187}
+        y={450}
+        textAnchor="middle"
+        fill="#003366"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Redis Cache
+      </text>
+      <text
+        x={187}
+        y={464}
+        textAnchor="middle"
+        fill="#336699"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Score TTL · alert buffer
+      </text>
 
-      <line x1={280} y1={454} x2={328} y2={454} stroke="#99bbdd" strokeWidth="1.5" markerEnd="url(#arr-navy)" />
+      <line
+        x1={280}
+        y1={454}
+        x2={328}
+        y2={454}
+        stroke="#99bbdd"
+        strokeWidth="1.5"
+        markerEnd="url(#arr-navy)"
+      />
 
       <rect x={330} y={434} width={275} height={40} rx={5} fill="#1a4d80" />
-      <text x={467} y={450} textAnchor="middle" fill="white" fontSize={10} fontWeight={600}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Next.js Dashboard</text>
-      <text x={467} y={464} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={9}
-            fontFamily="'Plus Jakarta Sans', sans-serif">Server render · WebSocket alert stream</text>
+      <text
+        x={467}
+        y={450}
+        textAnchor="middle"
+        fill="white"
+        fontSize={10}
+        fontWeight={600}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Next.js Dashboard
+      </text>
+      <text
+        x={467}
+        y={464}
+        textAnchor="middle"
+        fill="rgba(255,255,255,0.5)"
+        fontSize={9}
+        fontFamily="'Plus Jakarta Sans', sans-serif"
+      >
+        Server render · WebSocket alert stream
+      </text>
     </svg>
   );
 }
 
 const TECH_STACK = [
-  { layer: "Event Streaming", tech: "Apache Kafka + Schema Registry", purpose: "Real-time ingestion of transactions, login events, and device signals; append-only synthetic_audit topic." },
-  { layer: "Orchestration", tech: "Apache Airflow 2.10", purpose: "Red-team DAG scheduling, ML retraining triggers, per-cycle recall measurement and Immunity Score updates." },
-  { layer: "Attacker Agents", tech: "OpenAI GPT-4o", purpose: "Generates internally consistent multi-step fraud scenario configs from YAML parameterization across 10 attack types." },
-  { layer: "Embeddings", tech: "text-embedding-3-large", purpose: "Behavioral profile vectors for baseline establishment, drift measurement, and nearest-neighbor similarity search." },
-  { layer: "Vector Store", tech: "Pinecone", purpose: "Stores behavioral profiles with label metadata (legitimate / synthetic_fraud); powers cosine similarity queries." },
-  { layer: "Graph Database", tech: "Neo4j 5 + GDS", purpose: "Account relationship graph with SENT_TO and LOGGED_IN_FROM edges; Louvain community detection for fraud rings." },
-  { layer: "API Layer", tech: "FastAPI 0.115 + Pydantic v2", purpose: "Internal microservices, JWT HS256 auth, WebSocket alert streaming, multi-tenant data isolation." },
-  { layer: "Task Queue", tech: "Celery + Redis", purpose: "Async ML inference jobs; Immunity Score and fraud ring result caching with configurable TTL." },
-  { layer: "Dashboard", tech: "Next.js 16 (App Router)", purpose: "Server-rendered data fetch per page load; real-time client-side WebSocket updates for the alert feed." },
-  { layer: "Containerization", tech: "Docker Compose", purpose: "Local development stack mirroring the production service topology." },
+  {
+    layer: "Event Streaming",
+    tech: "Apache Kafka + Schema Registry",
+    purpose:
+      "Real-time ingestion of transactions, login events, and device signals; append-only synthetic_audit topic.",
+  },
+  {
+    layer: "Orchestration",
+    tech: "Apache Airflow 2.10",
+    purpose:
+      "Red-team DAG scheduling, ML retraining triggers, per-cycle recall measurement and Immunity Score updates.",
+  },
+  {
+    layer: "Attacker Agents",
+    tech: "OpenAI GPT-4o",
+    purpose:
+      "Generates internally consistent multi-step fraud scenario configs from YAML parameterization across 10 attack types.",
+  },
+  {
+    layer: "Embeddings",
+    tech: "text-embedding-3-large",
+    purpose:
+      "Behavioral profile vectors for baseline establishment, drift measurement, and nearest-neighbor similarity search.",
+  },
+  {
+    layer: "Vector Store",
+    tech: "Pinecone",
+    purpose:
+      "Stores behavioral profiles with label metadata (legitimate / synthetic_fraud); powers cosine similarity queries.",
+  },
+  {
+    layer: "Graph Database",
+    tech: "Neo4j 5 + GDS",
+    purpose:
+      "Account relationship graph with SENT_TO and LOGGED_IN_FROM edges; Louvain community detection for fraud rings.",
+  },
+  {
+    layer: "API Layer",
+    tech: "FastAPI 0.115 + Pydantic v2",
+    purpose:
+      "Internal microservices, JWT HS256 auth, WebSocket alert streaming, multi-tenant data isolation.",
+  },
+  {
+    layer: "Task Queue",
+    tech: "Celery + Redis",
+    purpose:
+      "Async ML inference jobs; Immunity Score and fraud ring result caching with configurable TTL.",
+  },
+  {
+    layer: "Dashboard",
+    tech: "Next.js 16 (App Router)",
+    purpose:
+      "Server-rendered data fetch per page load; real-time client-side WebSocket updates for the alert feed.",
+  },
+  {
+    layer: "Containerization",
+    tech: "Docker Compose",
+    purpose: "Local development stack mirroring the production service topology.",
+  },
 ];
 
 const FLOW_STEPS = [
@@ -610,28 +979,39 @@ const DECISIONS = [
   {
     decision: "Event streaming",
     choice: "Kafka over Kinesis or Pub/Sub",
-    rationale: "Self-hosted control over the ingestion path avoids vendor lock-in for a system likely to run in multi-cloud or private data center environments. Schema Registry gives each topic a versioned contract.",
+    rationale:
+      "Self-hosted control over the ingestion path avoids vendor lock-in for a system likely to run in multi-cloud or private data center environments. Schema Registry gives each topic a versioned contract.",
   },
   {
     decision: "Graph database",
     choice: "Neo4j + GDS over relational joins",
-    rationale: "The Louvain algorithm in GDS is production-ready. Relational joins at graph traversal depth >2 perform orders of magnitude worse than native graph traversal for the fraud ring detection use case.",
+    rationale:
+      "The Louvain algorithm in GDS is production-ready. Relational joins at graph traversal depth >2 perform orders of magnitude worse than native graph traversal for the fraud ring detection use case.",
   },
   {
     decision: "Vector store",
     choice: "Pinecone over Qdrant",
-    rationale: "Managed service reduces operational burden. Native metadata filtering on the label field (legitimate / synthetic_fraud) supports clean and suspicious profile separation without a secondary index.",
+    rationale:
+      "Managed service reduces operational burden. Native metadata filtering on the label field (legitimate / synthetic_fraud) supports clean and suspicious profile separation without a secondary index.",
   },
   {
     decision: "Attacker agent",
     choice: "GPT-4o over smaller models",
-    rationale: "Fraud scenario generation requires understanding domain context, constructing internally consistent multi-step attack sequences, and avoiding degenerate or structurally invalid outputs. Smaller models produced a higher rate of unusable configs.",
+    rationale:
+      "Fraud scenario generation requires understanding domain context, constructing internally consistent multi-step attack sequences, and avoiding degenerate or structurally invalid outputs. Smaller models produced a higher rate of unusable configs.",
   },
 ];
 
 function FlowStep({ num, label, body }: { num: string; label: string; body: string }) {
   return (
-    <div style={{ display: "flex", gap: 24, padding: "24px 0", borderBottom: "1px solid var(--primary-10)" }}>
+    <div
+      style={{
+        display: "flex",
+        gap: 24,
+        padding: "24px 0",
+        borderBottom: "1px solid var(--primary-10)",
+      }}
+    >
       <div style={{ flexShrink: 0 }}>
         <div
           style={{
@@ -659,7 +1039,15 @@ function FlowStep({ num, label, body }: { num: string; label: string; body: stri
         >
           {label}
         </div>
-        <p style={{ fontFamily: "var(--fb)", fontSize: 13, color: "#475569", lineHeight: 1.7, margin: 0 }}>
+        <p
+          style={{
+            fontFamily: "var(--fb)",
+            fontSize: 13,
+            color: "#475569",
+            lineHeight: 1.7,
+            margin: 0,
+          }}
+        >
           {body}
         </p>
       </div>
@@ -667,7 +1055,15 @@ function FlowStep({ num, label, body }: { num: string; label: string; body: stri
   );
 }
 
-function AdrCard({ decision, choice, rationale }: { decision: string; choice: string; rationale: string }) {
+function AdrCard({
+  decision,
+  choice,
+  rationale,
+}: {
+  decision: string;
+  choice: string;
+  rationale: string;
+}) {
   return (
     <div
       style={{
@@ -703,7 +1099,15 @@ function AdrCard({ decision, choice, rationale }: { decision: string; choice: st
       >
         {choice}
       </div>
-      <p style={{ fontFamily: "var(--fb)", fontSize: 12, color: "#475569", lineHeight: 1.65, margin: 0 }}>
+      <p
+        style={{
+          fontFamily: "var(--fb)",
+          fontSize: 12,
+          color: "#475569",
+          lineHeight: 1.65,
+          margin: 0,
+        }}
+      >
         {rationale}
       </p>
     </div>
@@ -725,13 +1129,20 @@ function EngineeringView() {
             margin: "0 0 8px",
           }}
         >
-          System{" "}
-          <em style={{ fontStyle: "italic", color: "var(--gold)" }}>pipeline</em>
+          System <em style={{ fontStyle: "italic", color: "var(--gold)" }}>pipeline</em>
         </h2>
-        <p style={{ fontFamily: "var(--fb)", fontSize: 13, color: "var(--mid)", margin: "0 0 28px", lineHeight: 1.6 }}>
-          Real events and synthetic events share the same ingestion pipeline. The gold dashed line on
-          the right shows the red-team feedback loop: synthetic events are re-injected into Kafka as
-          though they were organic, then measured by the detection stack.
+        <p
+          style={{
+            fontFamily: "var(--fb)",
+            fontSize: 13,
+            color: "var(--mid)",
+            margin: "0 0 28px",
+            lineHeight: 1.6,
+          }}
+        >
+          Real events and synthetic events share the same ingestion pipeline. The gold dashed line
+          on the right shows the red-team feedback loop: synthetic events are re-injected into Kafka
+          as though they were organic, then measured by the detection stack.
         </p>
         <div
           style={{
@@ -758,8 +1169,7 @@ function EngineeringView() {
             margin: "0 0 24px",
           }}
         >
-          Technologies and{" "}
-          <em style={{ fontStyle: "italic", color: "var(--gold)" }}>rationale</em>
+          Technologies and <em style={{ fontStyle: "italic", color: "var(--gold)" }}>rationale</em>
         </h2>
         <div
           style={{
@@ -858,10 +1268,17 @@ function EngineeringView() {
             margin: "0 0 8px",
           }}
         >
-          End-to-end{" "}
-          <em style={{ fontStyle: "italic", color: "var(--gold)" }}>event lifecycle</em>
+          End-to-end <em style={{ fontStyle: "italic", color: "var(--gold)" }}>event lifecycle</em>
         </h2>
-        <p style={{ fontFamily: "var(--fb)", fontSize: 13, color: "var(--mid)", margin: "0 0 8px", lineHeight: 1.6 }}>
+        <p
+          style={{
+            fontFamily: "var(--fb)",
+            fontSize: 13,
+            color: "var(--mid)",
+            margin: "0 0 8px",
+            lineHeight: 1.6,
+          }}
+        >
           From raw financial event to scored detection result, across six pipeline stages.
         </p>
         <div style={{ maxWidth: 820 }}>
@@ -883,10 +1300,17 @@ function EngineeringView() {
             margin: "0 0 8px",
           }}
         >
-          Key{" "}
-          <em style={{ fontStyle: "italic", color: "var(--gold)" }}>architectural choices</em>
+          Key <em style={{ fontStyle: "italic", color: "var(--gold)" }}>architectural choices</em>
         </h2>
-        <p style={{ fontFamily: "var(--fb)", fontSize: 13, color: "var(--mid)", margin: "0 0 28px", lineHeight: 1.6 }}>
+        <p
+          style={{
+            fontFamily: "var(--fb)",
+            fontSize: 13,
+            color: "var(--mid)",
+            margin: "0 0 28px",
+            lineHeight: 1.6,
+          }}
+        >
           Each decision below was evaluated against at least one alternative. The rationale records
           the specific constraint or observation that drove the choice.
         </p>
@@ -983,10 +1407,23 @@ export default function InfoPage() {
                     transition: "color 0.15s, border-color 0.15s",
                   }}
                 >
-                  <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: "1.5px", textTransform: "uppercase" }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 600,
+                      letterSpacing: "1.5px",
+                      textTransform: "uppercase",
+                    }}
+                  >
                     {label}
                   </div>
-                  <div style={{ fontSize: 10, color: isActive ? "rgba(232,196,106,0.6)" : "rgba(255,255,255,0.25)", marginTop: 3 }}>
+                  <div
+                    style={{
+                      fontSize: 10,
+                      color: isActive ? "rgba(232,196,106,0.6)" : "rgba(255,255,255,0.25)",
+                      marginTop: 3,
+                    }}
+                  >
                     {sub}
                   </div>
                 </button>

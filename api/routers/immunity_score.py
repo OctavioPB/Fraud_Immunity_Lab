@@ -23,14 +23,13 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from api.schemas.immunity_score import (
-    AttackTypeCoverage,
     ImmunityScoreResponse,
     ScenarioCoverageResponse,
     ScoreComponents,
     ScoreHistoryPoint,
     ScoreHistoryResponse,
 )
-from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
+from api.services.score_calculator import _CANONICAL_ATTACK_TYPES, ScoreCalculator
 
 log = structlog.get_logger(__name__)
 
@@ -51,6 +50,7 @@ def get_calculator() -> ScoreCalculator:
 
 # ── Dependency: tenant_id from request state ──────────────────────────────────
 
+
 def get_tenant_id(request: Request) -> str:
     """
     Extract tenant_id from the JWT payload stored on request.state by
@@ -64,6 +64,7 @@ def get_tenant_id(request: Request) -> str:
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
+
 
 @router.get(
     "",
@@ -126,7 +127,9 @@ async def get_immunity_score(
 )
 async def get_score_history(
     request: Request,
-    days: Annotated[int, Query(ge=1, le=365, description="Lookback window in days")] = 30,
+    days: Annotated[
+        int, Query(ge=1, le=365, description="Lookback window in days")
+    ] = 30,
     calculator: ScoreCalculator = Depends(get_calculator),
 ) -> ScoreHistoryResponse:
     tenant_id = get_tenant_id(request)

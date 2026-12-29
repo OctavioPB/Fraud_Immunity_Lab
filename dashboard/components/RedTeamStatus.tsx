@@ -42,8 +42,7 @@ const DAG_RUNS: DagRun[] = [
   {
     id: "profile_refresh_dag",
     label: "Profile Refresh",
-    description:
-      "Rebuilds stale Pinecone behavioral profiles and injects new synthetic scenarios.",
+    description: "Rebuilds stale Pinecone behavioral profiles and injects new synthetic scenarios.",
     schedule: "Daily 01:00 UTC",
     status: "success",
     lastRunLabel: "Today 01:02 UTC",
@@ -136,8 +135,7 @@ export default function RedTeamStatus() {
               lineHeight: 1.25,
             }}
           >
-            Operational{" "}
-            <em style={{ fontStyle: "italic" }}>Overview</em>
+            Operational <em style={{ fontStyle: "italic" }}>Overview</em>
           </h2>
           <p
             style={{
@@ -209,9 +207,7 @@ export default function RedTeamStatus() {
               }}
             >
               {/* Accent bar — always gold per structural border rule */}
-              <div
-                style={{ height: 3, backgroundColor: "var(--gold)" }}
-              />
+              <div style={{ height: 3, backgroundColor: "var(--gold)" }} />
 
               <div style={{ padding: "20px 24px 24px" }}>
                 {/* Header row */}

@@ -96,12 +96,16 @@ class TestTransactionToParams:
         assert params["sender_id"].startswith("tok_")
         assert "ACC-SENSITIVE-001" not in params["sender_id"]
 
-    def test_synthetic_flag_preserved_true(self, consumer: GraphIngestionConsumer) -> None:
+    def test_synthetic_flag_preserved_true(
+        self, consumer: GraphIngestionConsumer
+    ) -> None:
         event = _make_transaction_event(synthetic=True)
         params = consumer._transaction_to_params(event)
         assert params["synthetic"] is True
 
-    def test_synthetic_flag_false_for_live(self, consumer: GraphIngestionConsumer) -> None:
+    def test_synthetic_flag_false_for_live(
+        self, consumer: GraphIngestionConsumer
+    ) -> None:
         event = _make_transaction_event(synthetic=False)
         params = consumer._transaction_to_params(event)
         assert params["synthetic"] is False
@@ -116,12 +120,16 @@ class TestTransactionToParams:
         params = consumer._transaction_to_params(event)
         assert params["currency"] == "USD"
 
-    def test_origin_live_for_non_synthetic(self, consumer: GraphIngestionConsumer) -> None:
+    def test_origin_live_for_non_synthetic(
+        self, consumer: GraphIngestionConsumer
+    ) -> None:
         event = _make_transaction_event(synthetic=False)
         params = consumer._transaction_to_params(event)
         assert params["origin"] == "live"
 
-    def test_origin_red_team_for_synthetic(self, consumer: GraphIngestionConsumer) -> None:
+    def test_origin_red_team_for_synthetic(
+        self, consumer: GraphIngestionConsumer
+    ) -> None:
         event = _make_transaction_event(synthetic=True)
         params = consumer._transaction_to_params(event)
         assert params["origin"] == "red_team"
@@ -162,10 +170,14 @@ class TestWriteTransaction:
         consumer.write_transaction(event)
         assert consumer.stats.transactions_written == 1
 
-    def test_write_failure_increments_errors(self, consumer: GraphIngestionConsumer) -> None:
+    def test_write_failure_increments_errors(
+        self, consumer: GraphIngestionConsumer
+    ) -> None:
         consumer._dry_run = False
         event = _make_transaction_event()
-        with mock.patch.object(consumer, "_get_driver", side_effect=RuntimeError("no neo4j")):
+        with mock.patch.object(
+            consumer, "_get_driver", side_effect=RuntimeError("no neo4j")
+        ):
             result = consumer.write_transaction(event)
         assert result is False
         assert consumer.stats.errors == 1
@@ -207,7 +219,9 @@ class TestBatchBackfillLoader:
         row = loader._prepare_row(event)
         assert row["synthetic"] is True
 
-    def test_load_all_segments_returns_summary(self, loader: BatchBackfillLoader) -> None:
+    def test_load_all_segments_returns_summary(
+        self, loader: BatchBackfillLoader
+    ) -> None:
         segment_data = {
             "retail_banking": [_make_transaction_event() for _ in range(5)],
             "corporate_banking": [_make_transaction_event() for _ in range(3)],

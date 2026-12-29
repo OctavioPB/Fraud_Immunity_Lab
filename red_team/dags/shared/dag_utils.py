@@ -17,6 +17,7 @@ logger = structlog.get_logger(__name__)
 
 # ── Kill-switch ───────────────────────────────────────────────────────────────
 
+
 def get_red_team_enabled() -> bool:
     """
     Read RED_TEAM_ENABLED from Airflow Variable (preferred) or env var (fallback).
@@ -25,6 +26,7 @@ def get_red_team_enabled() -> bool:
     """
     try:
         from airflow.models import Variable
+
         val = Variable.get("RED_TEAM_ENABLED", default_var=None)
         if val is not None:
             return val.strip().lower() == "true"
@@ -41,6 +43,7 @@ def assert_red_team_enabled() -> None:
     if not get_red_team_enabled():
         try:
             from airflow.exceptions import AirflowSkipException
+
             raise AirflowSkipException(
                 "RED_TEAM_ENABLED is not 'true' — skipping red-team task. "
                 "Set the Airflow Variable 'RED_TEAM_ENABLED' to 'true' to enable. "
@@ -54,10 +57,12 @@ def assert_red_team_enabled() -> None:
 
 # ── Budget cap ────────────────────────────────────────────────────────────────
 
+
 def get_budget_cap_usd() -> float:
     """Read per-DAG-run LLM budget from Airflow Variable, default $5.00."""
     try:
         from airflow.models import Variable
+
         return float(Variable.get("AGENT_BUDGET_USD_PER_RUN", default_var="5.0"))
     except Exception:
         return float(os.getenv("AGENT_BUDGET_USD_PER_SESSION", "5.0"))
@@ -67,6 +72,7 @@ def get_detection_recall_threshold() -> float:
     """Recall threshold below which ML retraining is triggered. Default 0.90."""
     try:
         from airflow.models import Variable
+
         return float(Variable.get("DETECTION_RECALL_THRESHOLD", default_var="0.90"))
     except Exception:
         return 0.90
@@ -74,10 +80,12 @@ def get_detection_recall_threshold() -> float:
 
 # ── Connection helpers ────────────────────────────────────────────────────────
 
+
 def get_kafka_bootstrap() -> str:
     """Kafka bootstrap servers from Airflow Connection 'kafka_default' or env."""
     try:
         from airflow.hooks.base import BaseHook
+
         conn = BaseHook.get_connection("kafka_default")
         return f"{conn.host}:{conn.port or 9092}"
     except Exception:
@@ -88,6 +96,7 @@ def get_openai_api_key() -> str:
     """OpenAI API key from Airflow Connection 'openai_default' or env."""
     try:
         from airflow.hooks.base import BaseHook
+
         conn = BaseHook.get_connection("openai_default")
         return conn.password or ""
     except Exception:
@@ -98,6 +107,7 @@ def get_schema_registry_url() -> str:
     """Schema Registry URL from Airflow Connection or env."""
     try:
         from airflow.hooks.base import BaseHook
+
         conn = BaseHook.get_connection("schema_registry_default")
         return f"http://{conn.host}:{conn.port or 8081}"
     except Exception:
@@ -105,6 +115,7 @@ def get_schema_registry_url() -> str:
 
 
 # ── DAG-run metadata ──────────────────────────────────────────────────────────
+
 
 def get_dag_run_id(context: dict[str, Any] | None = None) -> str | None:
     """Extract DAG run ID from the Airflow task context, or return None."""
@@ -118,10 +129,12 @@ def get_dag_run_id(context: dict[str, Any] | None = None) -> str | None:
 
 # ── Dry-run flag ──────────────────────────────────────────────────────────────
 
+
 def is_dry_run() -> bool:
     """True when SYNTHETIC_INJECTION_DRY_RUN is set — events are logged, not published."""
     try:
         from airflow.models import Variable
+
         val = Variable.get("SYNTHETIC_INJECTION_DRY_RUN", default_var=None)
         if val is not None:
             return val.strip().lower() == "true"

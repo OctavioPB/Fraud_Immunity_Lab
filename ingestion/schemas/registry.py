@@ -40,7 +40,9 @@ class SchemaRegistry:
     """
 
     def __init__(self, url: str | None = None) -> None:
-        self._url = (url or os.getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081")).rstrip("/")
+        self._url = (
+            url or os.getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081")
+        ).rstrip("/")
         self._id_cache: dict[str, int] = {}
 
     def register(self, subject: str, schema: dict[str, Any]) -> int:

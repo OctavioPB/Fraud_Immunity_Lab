@@ -4,7 +4,12 @@ import time
 
 import pytest
 
-from ingestion.schemas.models import DeviceEvent, GeoLocation, LoginEvent, TransactionEvent
+from ingestion.schemas.models import (
+    DeviceEvent,
+    GeoLocation,
+    LoginEvent,
+    TransactionEvent,
+)
 
 
 class TestTransactionEvent:

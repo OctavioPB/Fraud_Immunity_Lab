@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 
+from red_team.agents.account_takeover_agent import AccountTakeoverAgent
 from red_team.agents.base_agent import (
     BaseAgent,
     BudgetExceededError,
@@ -19,9 +20,8 @@ from red_team.agents.base_agent import (
     _RateLimiter,
     require_red_team_enabled,
 )
-from red_team.agents.phishing_agent import PhishingAgent
 from red_team.agents.laundering_agent import LaunderingAgent
-from red_team.agents.account_takeover_agent import AccountTakeoverAgent
+from red_team.agents.phishing_agent import PhishingAgent
 
 
 @pytest.fixture(autouse=True)
@@ -36,26 +36,42 @@ def no_retry_delay(
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+
 def _valid_llm_response(attack_type: str = "phishing") -> str:
     """Minimal valid scenario JSON that an LLM would return."""
-    return json.dumps({
-        "attack_type": attack_type,
-        "complexity": "high",
-        "target_segment": "retail_banking",
-        "evasion_tactics": ["vpn_exit_node", "residential_proxy"],
-        "transaction_pattern": {
-            "initial_vector": "spear_phishing_email",
-            "time_to_first_transaction_minutes": 30,
-            "post_compromise_transactions": [
-                {"step": 1, "type": "p2p", "amount_ratio": 0.8, "delay_minutes": 5,
-                 "destination_type": "domestic"}
+    return json.dumps(
+        {
+            "attack_type": attack_type,
+            "complexity": "high",
+            "target_segment": "retail_banking",
+            "evasion_tactics": ["vpn_exit_node", "residential_proxy"],
+            "transaction_pattern": {
+                "initial_vector": "spear_phishing_email",
+                "time_to_first_transaction_minutes": 30,
+                "post_compromise_transactions": [
+                    {
+                        "step": 1,
+                        "type": "p2p",
+                        "amount_ratio": 0.8,
+                        "delay_minutes": 5,
+                        "destination_type": "domestic",
+                    }
+                ],
+                "login_event_sequence": [
+                    {
+                        "event": "initial_login",
+                        "success": True,
+                        "device": "new",
+                        "geo_change": True,
+                    }
+                ],
+            },
+            "expected_detection_signals": [
+                "behavioral_drift_login",
+                "new_device_high_value",
             ],
-            "login_event_sequence": [
-                {"event": "initial_login", "success": True, "device": "new", "geo_change": True}
-            ],
-        },
-        "expected_detection_signals": ["behavioral_drift_login", "new_device_high_value"],
-    })
+        }
+    )
 
 
 def _mock_openai_response(content: str) -> mock.MagicMock:
@@ -69,19 +85,21 @@ def _mock_openai_response(content: str) -> mock.MagicMock:
 def _patch_openai(agent: BaseAgent, content: str) -> mock.MagicMock:
     patcher = mock.patch("openai.OpenAI")
     mock_cls = patcher.start()
-    mock_cls.return_value.chat.completions.create.return_value = (
-        _mock_openai_response(content)
+    mock_cls.return_value.chat.completions.create.return_value = _mock_openai_response(
+        content
     )
     return patcher
 
 
 # ── Kill-switch tests ─────────────────────────────────────────────────────────
 
+
 class TestKillSwitch:
     def test_blocks_when_disabled(self) -> None:
         @require_red_team_enabled
         def dummy() -> str:
             return "ran"
+
         # RED_TEAM_ENABLED is set to 'false' by conftest autouse fixture
         with pytest.raises(RuntimeError, match="RED_TEAM_ENABLED"):
             dummy()
@@ -112,6 +130,7 @@ class TestKillSwitch:
 
 
 # ── ScenarioConfig model tests ────────────────────────────────────────────────
+
 
 class TestScenarioConfig:
     def test_synthetic_tag_always_true(self) -> None:
@@ -162,6 +181,7 @@ class TestScenarioConfig:
 
 # ── Generation with mocked LLM ────────────────────────────────────────────────
 
+
 class TestPhishingAgentGeneration:
     def test_generate_returns_scenario_config(
         self, monkeypatch: pytest.MonkeyPatch
@@ -187,16 +207,18 @@ class TestPhishingAgentGeneration:
         agent = PhishingAgent()
 
         # LLM output that forgets the tag — base_agent must enforce it
-        bad_output = json.dumps({
-            "attack_type": "phishing",
-            "complexity": "high",
-            "target_segment": "retail_banking",
-            "evasion_tactics": ["vpn"],
-            "transaction_pattern": {"note": "no tag here"},
-            "expected_detection_signals": ["drift"],
-            "synthetic": False,  # LLM tried to lie
-            "origin": "evil",
-        })
+        bad_output = json.dumps(
+            {
+                "attack_type": "phishing",
+                "complexity": "high",
+                "target_segment": "retail_banking",
+                "evasion_tactics": ["vpn"],
+                "transaction_pattern": {"note": "no tag here"},
+                "expected_detection_signals": ["drift"],
+                "synthetic": False,  # LLM tried to lie
+                "origin": "evil",
+            }
+        )
 
         patcher = _patch_openai(agent, bad_output)
         try:
@@ -209,9 +231,7 @@ class TestPhishingAgentGeneration:
         assert scenario.synthetic is True
         assert scenario.origin == "red_team"
 
-    def test_budget_exceeded_raises(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_budget_exceeded_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
         agent = PhishingAgent(budget_usd=0.0)  # zero budget
 
@@ -259,6 +279,7 @@ class TestPhishingAgentGeneration:
 class TestRateLimiter:
     def test_does_not_block_first_call(self) -> None:
         import time
+
         rl = _RateLimiter(calls_per_minute=60)
         start = time.monotonic()
         rl.acquire()
@@ -267,6 +288,7 @@ class TestRateLimiter:
 
     def test_second_call_respects_interval(self) -> None:
         import time
+
         # 6 calls/minute = 10s interval — too slow for tests
         # Use 600 calls/minute = 0.1s interval instead
         rl = _RateLimiter(calls_per_minute=600)
@@ -303,7 +325,9 @@ class TestAuditIntegration:
         agent = PhishingAgent()
 
         # Return structurally invalid JSON from LLM
-        invalid_response = json.dumps({"attack_type": "phishing"})  # missing required fields
+        invalid_response = json.dumps(
+            {"attack_type": "phishing"}
+        )  # missing required fields
         patcher = _patch_openai(agent, invalid_response)
         with mock.patch.object(agent._audit, "append") as mock_append:
             try:

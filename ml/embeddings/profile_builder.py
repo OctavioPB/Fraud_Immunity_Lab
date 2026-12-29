@@ -78,7 +78,8 @@ class ProfileBuilder:
         self._dry_run = (
             dry_run
             if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower() == "true"
+            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower()
+            == "true"
         )
         self._tokenizer = tokenizer or PIITokenizer()
         self._index: Any | None = None  # lazy Pinecone index handle
@@ -113,9 +114,7 @@ class ProfileBuilder:
             )
             return response.data[0].embedding
         except ImportError:
-            raise RuntimeError(
-                "openai package not installed. Run: pip install openai"
-            )
+            raise RuntimeError("openai package not installed. Run: pip install openai")
 
     # ── Profile statistics computation ────────────────────────────────────────
 
@@ -141,7 +140,9 @@ class ProfileBuilder:
         n = len(amounts)
 
         avg_amount = sum(amounts) / n
-        median_amount = amounts[n // 2] if n % 2 else (amounts[n // 2 - 1] + amounts[n // 2]) / 2
+        median_amount = (
+            amounts[n // 2] if n % 2 else (amounts[n // 2 - 1] + amounts[n // 2]) / 2
+        )
         max_amount = amounts[-1]
 
         # Channel distribution
@@ -266,7 +267,9 @@ class ProfileBuilder:
         namespace = _pinecone_namespace(tenant_id)
         try:
             index = self._get_index()
-            index.upsert(vectors=[(account_token, vector, metadata)], namespace=namespace)
+            index.upsert(
+                vectors=[(account_token, vector, metadata)], namespace=namespace
+            )
             log.info(
                 "profile_upserted",
                 account_token=account_token,

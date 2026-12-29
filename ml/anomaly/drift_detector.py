@@ -225,10 +225,8 @@ class DriftDetector:
     def cosine_similarity(a: list[float], b: list[float]) -> float:
         """Compute cosine similarity between two vectors."""
         if len(a) != len(b):
-            raise ValueError(
-                f"Vector dimension mismatch: {len(a)} vs {len(b)}"
-            )
-        dot = sum(x * y for x, y in zip(a, b))
+            raise ValueError(f"Vector dimension mismatch: {len(a)} vs {len(b)}")
+        dot = sum(x * y for x, y in zip(a, b, strict=False))
         norm_a = math.sqrt(sum(x * x for x in a))
         norm_b = math.sqrt(sum(y * y for y in b))
         if norm_a == 0 or norm_b == 0:
@@ -240,7 +238,11 @@ class DriftDetector:
     @staticmethod
     def get_threshold(account_segment: str | None) -> float:
         """Return the appropriate drift threshold for the given account segment."""
-        if account_segment in (AccountSegment.HIGH_VALUE, "high_value", "corporate_banking"):
+        if account_segment in (
+            AccountSegment.HIGH_VALUE,
+            "high_value",
+            "corporate_banking",
+        ):
             return _THRESHOLD_HIGH_VALUE
         return _THRESHOLD_DEFAULT
 

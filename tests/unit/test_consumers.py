@@ -69,6 +69,7 @@ def _device_bytes(overrides: dict | None = None) -> bytes:
 
 # ── Shared consumer fixture helpers ───────────────────────────────────────────
 
+
 def _make_consumer(klass):  # type: ignore[no-untyped-def]
     """Instantiate a consumer without starting the Kafka connection."""
     base = "ingestion.consumers.base_consumer"

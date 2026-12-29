@@ -8,8 +8,7 @@
 
 // Server-side uses API_URL; client-side uses NEXT_PUBLIC_API_URL.
 const SERVER_BASE = process.env.API_URL ?? "http://localhost:8000";
-const CLIENT_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const CLIENT_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function base(): string {
   return typeof window === "undefined" ? SERVER_BASE : CLIENT_BASE;
@@ -122,10 +121,7 @@ export async function fetchScoreHistory(
   _tenantId: string = "default",
   token?: string
 ): Promise<ScoreHistoryResponse> {
-  return get<ScoreHistoryResponse>(
-    `/immunity-score/history?days=${days}`,
-    token
-  );
+  return get<ScoreHistoryResponse>(`/immunity-score/history?days=${days}`, token);
 }
 
 export async function fetchScenarioCoverage(

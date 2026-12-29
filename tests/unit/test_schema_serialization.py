@@ -56,6 +56,7 @@ class TestTransactionSchema:
 
     def test_wire_format_schema_id(self, tx_schema) -> None:  # type: ignore[no-untyped-def]
         import struct
+
         raw = serialize(self._record(), tx_schema, 99)
         schema_id_in_bytes = struct.unpack(">I", raw[1:5])[0]
         assert schema_id_in_bytes == 99

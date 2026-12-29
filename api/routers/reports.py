@@ -11,7 +11,7 @@ POST /feedback/nps is authenticated but does not require admin role.
 """
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -19,8 +19,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.db.connection import get_database_url
-from api.services.score_calculator import ScoreCalculator
 from api.services.cost_tracker import CostTracker
+from api.services.score_calculator import ScoreCalculator
 from api.services.tenant_provisioner import TenantProvisioner
 
 log = structlog.get_logger(__name__)
@@ -33,6 +33,7 @@ _provisioner = TenantProvisioner()
 
 
 # ── NPS Feedback ───────────────────────────────────────────────────────────────
+
 
 class NPSSubmission(BaseModel):
     score: int = Field(ge=0, le=10, description="NPS score 0–10")
@@ -49,7 +50,11 @@ async def submit_nps(body: NPSSubmission) -> dict[str, str]:
     Logged as structured JSON so Prometheus/Grafana can aggregate NPS over time.
     Also written to PostgreSQL `nps_responses` table when available.
     """
-    label = "promoter" if body.score >= 9 else ("passive" if body.score >= 7 else "detractor")
+    label = (
+        "promoter"
+        if body.score >= 9
+        else ("passive" if body.score >= 7 else "detractor")
+    )
     log.info(
         "nps_response_received",
         tenant_id=body.tenant_id,
@@ -76,7 +81,11 @@ def _persist_nps(body: NPSSubmission) -> None:
             (
                 body.tenant_id,
                 body.score,
-                "promoter" if body.score >= 9 else ("passive" if body.score >= 7 else "detractor"),
+                (
+                    "promoter"
+                    if body.score >= 9
+                    else ("passive" if body.score >= 7 else "detractor")
+                ),
                 body.comment,
                 body.submitted_at_ms,
             ),
@@ -133,11 +142,7 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
 
         # Scenario coverage gaps
         scenario_coverage = _calculator.build_scenario_coverage(tenant_id)
-        gaps = [
-            s.attack_type
-            for s in scenario_coverage
-            if s.scenario_count == 0
-        ]
+        gaps = [s.attack_type for s in scenario_coverage if s.scenario_count == 0]
         low_recall = sorted(
             [s for s in scenario_coverage if s.scenario_count > 0],
             key=lambda s: s.recall,
@@ -150,7 +155,7 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
         budget_usd = record["monthly_llm_budget_usd"] if record else 100.0
 
         # Report week label
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         week_label = f"Week of {now.strftime('%B %d, %Y')}"
 
         report: dict[str, Any] = {
@@ -163,15 +168,25 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
                 "week_avg": current_week_avg,
                 "prior_week_avg": prior_week_avg,
                 "delta": score_delta,
-                "trend": "up" if score_delta > 0 else ("down" if score_delta < 0 else "stable"),
+                "trend": (
+                    "up"
+                    if score_delta > 0
+                    else ("down" if score_delta < 0 else "stable")
+                ),
             },
             "components": components,
             "coverage": {
                 "total_attack_types": len(scenario_coverage),
-                "tested_count": sum(1 for s in scenario_coverage if s.scenario_count > 0),
+                "tested_count": sum(
+                    1 for s in scenario_coverage if s.scenario_count > 0
+                ),
                 "gaps": gaps,
                 "lowest_recall": [
-                    {"attack_type": s.attack_type, "recall": s.recall, "scenario_count": s.scenario_count}
+                    {
+                        "attack_type": s.attack_type,
+                        "recall": s.recall,
+                        "scenario_count": s.scenario_count,
+                    }
                     for s in low_recall
                 ],
             },
@@ -196,7 +211,9 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
 
     except Exception as exc:
         log.error("weekly_report_failed", tenant_id=tenant_id, error=str(exc))
-        raise HTTPException(status_code=503, detail="Report generation temporarily unavailable.")
+        raise HTTPException(
+            status_code=503, detail="Report generation temporarily unavailable."
+        )
 
 
 @router.get("/reports/{tenant_id}/weekly/text")
@@ -213,7 +230,9 @@ async def weekly_report_text(tenant_id: str, request: Request) -> dict[str, str]
     spend = data["spend"]
     actions = data["recommended_actions"]
 
-    trend_arrow = "↑" if score["trend"] == "up" else ("↓" if score["trend"] == "down" else "→")
+    trend_arrow = (
+        "↑" if score["trend"] == "up" else ("↓" if score["trend"] == "down" else "→")
+    )
     lines = [
         f"# Immunity Score Report — {data['week_label']}",
         f"**Tenant**: `{tenant_id}`",
@@ -258,6 +277,7 @@ async def weekly_report_text(tenant_id: str, request: Request) -> dict[str, str]
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
 
 def _build_recommendations(
     *,
@@ -314,7 +334,9 @@ def _build_recommendations(
 def _assert_tenant_access(request: Request, tenant_id: str) -> None:
     requesting_tenant = _get_tenant_id(request)
     if requesting_tenant != "default" and requesting_tenant != tenant_id:
-        raise HTTPException(status_code=403, detail="Access denied to this tenant's reports.")
+        raise HTTPException(
+            status_code=403, detail="Access denied to this tenant's reports."
+        )
 
 
 def _assert_tenant_exists(tenant_id: str) -> None:

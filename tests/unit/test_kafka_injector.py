@@ -11,8 +11,8 @@ import unittest.mock as mock
 import pytest
 
 from red_team.dags.shared.kafka_injector import (
-    InjectionResult,
     _ATTACK_TYPE_TO_EVENTS,
+    InjectionResult,
     inject_scenario,
 )
 
@@ -104,9 +104,9 @@ class TestInjectScenario:
     def test_all_attack_types_produce_events(self) -> None:
         for attack_type in _ATTACK_TYPE_TO_EVENTS:
             result = inject_scenario(f"sid-{attack_type}", _scenario(attack_type))
-            assert result.total_events > 0, (
-                f"Attack type '{attack_type}' produced zero events"
-            )
+            assert (
+                result.total_events > 0
+            ), f"Attack type '{attack_type}' produced zero events"
 
 
 class TestSyntheticTagPreservation:

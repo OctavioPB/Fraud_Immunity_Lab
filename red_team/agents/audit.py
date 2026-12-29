@@ -52,7 +52,9 @@ class AuditProducer:
 
     def __init__(self) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-        self._dry_run = os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        self._dry_run = (
+            os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        )
         self._topic = _AUDIT_TOPIC
         self._producer = None
 

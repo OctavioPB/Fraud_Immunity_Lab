@@ -77,7 +77,8 @@ class SyntheticProfileInjector:
         self._dry_run = (
             dry_run
             if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower() == "true"
+            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower()
+            == "true"
         )
         self._tokenizer = tokenizer or PIITokenizer()
         self._index: Any | None = None
@@ -111,9 +112,7 @@ class SyntheticProfileInjector:
             )
             return response.data[0].embedding
         except ImportError:
-            raise RuntimeError(
-                "openai package not installed. Run: pip install openai"
-            )
+            raise RuntimeError("openai package not installed. Run: pip install openai")
 
     # ── Scenario → embedding text ──────────────────────────────────────────────
 
@@ -142,7 +141,9 @@ class SyntheticProfileInjector:
 
         signals = scenario.get("expected_detection_signals") or []
         if signals:
-            lines.append(f"expected detection signals: {', '.join(str(s) for s in signals)}")
+            lines.append(
+                f"expected detection signals: {', '.join(str(s) for s in signals)}"
+            )
 
         tx_pattern = scenario.get("transaction_pattern") or {}
         if isinstance(tx_pattern, dict):
@@ -160,7 +161,11 @@ class SyntheticProfileInjector:
         # Stringify any remaining keys
         for key, val in tx_pattern.items():
             if key not in {
-                "amount_range", "frequency", "channels", "structuring", "layering_hops"
+                "amount_range",
+                "frequency",
+                "channels",
+                "structuring",
+                "layering_hops",
             }:
                 lines.append(f"{key}: {val}")
 
@@ -201,7 +206,7 @@ class SyntheticProfileInjector:
             "complexity": scenario.get("complexity", "medium"),
             "target_segment": scenario.get("target_segment", "retail_banking"),
             "label": "synthetic_fraud",
-            "synthetic": "true",   # Hard Rule #3
+            "synthetic": "true",  # Hard Rule #3
             "origin": "red_team",
             "tenant_id": tenant_id,
             "injected_at_ms": int(time.time() * 1000),
@@ -230,7 +235,9 @@ class SyntheticProfileInjector:
 
         try:
             index = self._get_index()
-            index.upsert(vectors=[(profile_vector_id, vector, metadata)], namespace=namespace)
+            index.upsert(
+                vectors=[(profile_vector_id, vector, metadata)], namespace=namespace
+            )
             log.info(
                 "synthetic_profile_upserted",
                 scenario_id=scenario_id,
@@ -289,7 +296,9 @@ class SyntheticProfileInjector:
             results.append(result)
         return results
 
-    def delete_scenario_profile(self, scenario_id: str, *, tenant_id: str = "default") -> bool:
+    def delete_scenario_profile(
+        self, scenario_id: str, *, tenant_id: str = "default"
+    ) -> bool:
         """
         Remove a synthetic profile from the index (e.g., for test cleanup).
 

@@ -41,6 +41,7 @@ _OPENAI_MODEL: str = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large
 
 # ── Celery app ─────────────────────────────────────────────────────────────────
 
+
 def _make_celery_app() -> Any:
     try:
         from celery import Celery  # type: ignore[import]
@@ -57,7 +58,7 @@ def _make_celery_app() -> Any:
             timezone="UTC",
             enable_utc=True,
             task_track_started=True,
-            task_acks_late=True,           # re-queue on worker crash
+            task_acks_late=True,  # re-queue on worker crash
             worker_prefetch_multiplier=1,  # one task at a time per worker
         )
         return app
@@ -70,10 +71,12 @@ celery_app = _make_celery_app()
 
 def _task(*args, **kwargs):
     """Decorator that registers a Celery task if Celery is available, else is a no-op."""
+
     def decorator(fn):
         if celery_app is not None:
             return celery_app.task(*args, **kwargs)(fn)
         return fn
+
     if len(args) == 1 and callable(args[0]):
         # Called without arguments: @_task
         fn = args[0]
@@ -84,6 +87,7 @@ def _task(*args, **kwargs):
 
 
 # ── Embedding helper ───────────────────────────────────────────────────────────
+
 
 def _build_transaction_text(event: dict[str, Any]) -> str:
     """Serialize a TransactionEvent into text suitable for embedding."""
@@ -134,6 +138,7 @@ def _embed_text(text: str, openai_key: str) -> list[float]:
 
 # ── Kafka result publisher ─────────────────────────────────────────────────────
 
+
 def _publish_detection_result(result_dict: dict[str, Any]) -> None:
     """Produce a detection result event to the detection_results Kafka topic."""
     try:
@@ -162,6 +167,7 @@ def _publish_detection_result(result_dict: dict[str, Any]) -> None:
 
 
 # ── Celery Tasks ───────────────────────────────────────────────────────────────
+
 
 @_task(name="anomaly_pipeline.embed_transaction", bind=True, max_retries=3)
 def embed_transaction(
@@ -285,6 +291,7 @@ def publish_detection_result(
 
 # ── Chain helper ───────────────────────────────────────────────────────────────
 
+
 def run_detection_pipeline(
     transaction_event: dict[str, Any],
     account_token: str,
@@ -387,15 +394,11 @@ def run_scenario_detection_eval(
                 async_mode=async_mode,
             )
             flagged = (
-                result.get("flagged", False)
-                if isinstance(result, dict)
-                else False
+                result.get("flagged", False) if isinstance(result, dict) else False
             )
             if flagged:
                 flagged_count += 1
-            results.append(
-                {"account_token": account_token, "flagged": flagged}
-            )
+            results.append({"account_token": account_token, "flagged": flagged})
         except Exception as exc:
             log.error(
                 "scenario_eval_detection_failed",

@@ -26,8 +26,8 @@ Tags: ["ml", "red_team"] — bridges both domains.
 Hard Rules enforced: #3 (synthetic flag), #6 (detection recall gate)
 """
 
-import os
 import json
+import os
 from typing import Any
 
 from airflow.decorators import dag, task
@@ -89,15 +89,22 @@ def community_detection_dag() -> None:
         Returns detection summary without persisted rings (handled next task).
         """
         import structlog
+
         from ml.graph.community_detection import CommunityDetector
 
         log = structlog.get_logger(__name__)
 
         dag_run = context.get("dag_run")
         conf = getattr(dag_run, "conf", {}) or {}
-        window_days = int(conf.get("window_days", os.getenv("FRAUD_RING_WINDOW_DAYS", "30")))
-        min_cluster_size = int(conf.get("min_cluster_size", os.getenv("FRAUD_RING_MIN_CLUSTER_SIZE", "3")))
-        dag_run_id = (getattr(dag_run, "run_id", None) or "manual") if dag_run else "manual"
+        window_days = int(
+            conf.get("window_days", os.getenv("FRAUD_RING_WINDOW_DAYS", "30"))
+        )
+        min_cluster_size = int(
+            conf.get("min_cluster_size", os.getenv("FRAUD_RING_MIN_CLUSTER_SIZE", "3"))
+        )
+        dag_run_id = (
+            (getattr(dag_run, "run_id", None) or "manual") if dag_run else "manual"
+        )
 
         detector = CommunityDetector(
             dry_run=False,
@@ -146,7 +153,9 @@ def community_detection_dag() -> None:
         return summary
 
     @task(task_id="evaluate_synthetic_coverage")
-    def evaluate_synthetic_coverage(detection_summary: dict[str, Any]) -> dict[str, Any]:
+    def evaluate_synthetic_coverage(
+        detection_summary: dict[str, Any]
+    ) -> dict[str, Any]:
         """
         Check detection precision against synthetic fraud rings.
 
@@ -208,14 +217,15 @@ def community_detection_dag() -> None:
         Returns:
             {alerts_published, high_risk_ring_ids}
         """
-        import json
         import structlog
+
         from ml.graph.community_detection import _ALERT_THRESHOLD
 
         log = structlog.get_logger(__name__)
 
         high_risk = [
-            r for r in detection_summary.get("fraud_rings", [])
+            r
+            for r in detection_summary.get("fraud_rings", [])
             if float(r.get("risk_score", 0.0)) >= _ALERT_THRESHOLD
         ]
 

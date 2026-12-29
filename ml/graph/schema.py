@@ -35,6 +35,7 @@ _NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
 # ── Node label constants ───────────────────────────────────────────────────────
 
+
 class NodeLabel:
     ACCOUNT = "Account"
     TRANSACTION = "Transaction"
@@ -46,6 +47,7 @@ class NodeLabel:
 
 # ── Relationship type constants ────────────────────────────────────────────────
 
+
 class RelType:
     SENT_TO = "SENT_TO"
     LOGGED_IN_FROM = "LOGGED_IN_FROM"
@@ -55,6 +57,7 @@ class RelType:
 
 
 # ── Driver management ──────────────────────────────────────────────────────────
+
 
 class GraphDB:
     """
@@ -85,9 +88,7 @@ class GraphDB:
         try:
             from neo4j import GraphDatabase  # type: ignore[import]
         except ImportError:
-            raise RuntimeError(
-                "neo4j driver not installed. Run: pip install neo4j"
-            )
+            raise RuntimeError("neo4j driver not installed. Run: pip install neo4j")
 
         driver = GraphDatabase.driver(
             uri or _NEO4J_URI,
@@ -183,6 +184,7 @@ class GraphDB:
 
 # ── Cypher file parser ─────────────────────────────────────────────────────────
 
+
 def _parse_cypher_file(path: Path) -> list[str]:
     """
     Parse a .cypher file into individual statements.
@@ -193,7 +195,8 @@ def _parse_cypher_file(path: Path) -> list[str]:
     raw = path.read_text(encoding="utf-8")
     # Strip single-line comments
     lines = [
-        line for line in raw.splitlines()
+        line
+        for line in raw.splitlines()
         if not line.strip().startswith("//") and line.strip()
     ]
     joined = "\n".join(lines)

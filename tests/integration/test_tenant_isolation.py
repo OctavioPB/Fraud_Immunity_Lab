@@ -44,11 +44,13 @@ def _vec_b() -> list[float]:
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+
 def _pinecone_namespace(tenant_id: str) -> str:
     return "" if tenant_id == "default" else tenant_id
 
 
 # ── Pinecone isolation tests ────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 class TestPineconeNamespaceIsolation:
@@ -84,20 +86,32 @@ class TestPineconeNamespaceIsolation:
     def test_upsert_to_tenant_a_namespace(self):
         """Upsert a vector to acme namespace — should succeed."""
         self.index.upsert(
-            vectors=[(self.vec_id_a, _vec_a(), {"tenant_id": TENANT_A, "label": "legitimate"})],
+            vectors=[
+                (
+                    self.vec_id_a,
+                    _vec_a(),
+                    {"tenant_id": TENANT_A, "label": "legitimate"},
+                )
+            ],
             namespace=self.ns_a,
         )
         time.sleep(1)  # Pinecone eventual consistency
 
         result = self.index.fetch(ids=[self.vec_id_a], namespace=self.ns_a)
-        assert self.vec_id_a in result.get("vectors", {}), (
-            f"Vector {self.vec_id_a} not found in namespace '{self.ns_a}'"
-        )
+        assert self.vec_id_a in result.get(
+            "vectors", {}
+        ), f"Vector {self.vec_id_a} not found in namespace '{self.ns_a}'"
 
     def test_tenant_b_cannot_see_tenant_a_vector(self):
         """Vectors in acme namespace must not appear in globex namespace."""
         self.index.upsert(
-            vectors=[(self.vec_id_a, _vec_a(), {"tenant_id": TENANT_A, "label": "legitimate"})],
+            vectors=[
+                (
+                    self.vec_id_a,
+                    _vec_a(),
+                    {"tenant_id": TENANT_A, "label": "legitimate"},
+                )
+            ],
             namespace=self.ns_a,
         )
         time.sleep(1)
@@ -131,12 +145,13 @@ class TestPineconeNamespaceIsolation:
             namespace=self.ns_b,
         )
         match_ids = [m["id"] for m in result.get("matches", [])]
-        assert self.vec_id_a not in match_ids, (
-            f"DATA BLEED: query in namespace '{self.ns_b}' returned tenant A vector '{self.vec_id_a}'"
-        )
+        assert (
+            self.vec_id_a not in match_ids
+        ), f"DATA BLEED: query in namespace '{self.ns_b}' returned tenant A vector '{self.vec_id_a}'"
 
 
 # ── Neo4j isolation tests ───────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 class TestNeo4jTenantIsolation:
@@ -201,13 +216,14 @@ class TestNeo4jTenantIsolation:
             )
             ids = [r["id"] for r in result]
 
-        assert self.acct_a not in ids, (
-            f"DATA BLEED: acme account '{self.acct_a}' visible in globex query"
-        )
+        assert (
+            self.acct_a not in ids
+        ), f"DATA BLEED: acme account '{self.acct_a}' visible in globex query"
         assert self.acct_b in ids, "globex account missing from globex query"
 
 
 # ── PostgreSQL cost log isolation ───────────────────────────────────────────────
+
 
 @pytest.mark.integration
 class TestCostTrackerTenantIsolation:
@@ -243,7 +259,15 @@ class TestCostTrackerTenantIsolation:
                 (tenant_id, model, prompt_tokens, completion_tokens, cost_usd, dag_run_id, recorded_at_ms)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
-            (tenant_id, "gpt-4o", 1000, 200, cost_usd, self.run_id, int(time.time() * 1000)),
+            (
+                tenant_id,
+                "gpt-4o",
+                1000,
+                200,
+                cost_usd,
+                self.run_id,
+                int(time.time() * 1000),
+            ),
         )
         self.conn.commit()
         cur.close()
@@ -274,12 +298,13 @@ class TestCostTrackerTenantIsolation:
         self._insert_cost(TENANT_A, 100.0)
 
         spend_b = self._get_spend(TENANT_B)
-        assert spend_b == 0.0, (
-            f"DATA BLEED: globex spend query returned {spend_b} (should be 0, acme data leaking)"
-        )
+        assert (
+            spend_b == 0.0
+        ), f"DATA BLEED: globex spend query returned {spend_b} (should be 0, acme data leaking)"
 
 
 # ── Tenant Provisioner isolation ────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 class TestTenantProvisionerIsolation:
@@ -293,7 +318,9 @@ class TestTenantProvisionerIsolation:
         try:
             from api.services.tenant_provisioner import TenantProvisioner
         except ImportError:
-            pytest.skip("api.services.tenant_provisioner not importable in this environment")
+            pytest.skip(
+                "api.services.tenant_provisioner not importable in this environment"
+            )
 
         self.provisioner = TenantProvisioner()
         self.tid_a = f"test-{uuid.uuid4().hex[:8]}"
@@ -304,9 +331,13 @@ class TestTenantProvisionerIsolation:
         # Cleanup: deactivate + delete test tenants
         try:
             import psycopg2  # type: ignore[import]
+
             conn = psycopg2.connect(dsn)
             cur = conn.cursor()
-            cur.execute("DELETE FROM tenants WHERE tenant_id IN (%s, %s)", (self.tid_a, self.tid_b))
+            cur.execute(
+                "DELETE FROM tenants WHERE tenant_id IN (%s, %s)",
+                (self.tid_a, self.tid_b),
+            )
             conn.commit()
             cur.close()
             conn.close()

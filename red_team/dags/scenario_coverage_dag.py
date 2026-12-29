@@ -90,7 +90,6 @@ def scenario_coverage_dag() -> None:
             {attack_type_recalls: dict, tested_attack_types: list, total_evaluated: int}
         """
         import structlog
-        import os
 
         log = structlog.get_logger(__name__)
         recall_threshold = get_detection_recall_threshold()
@@ -102,6 +101,7 @@ def scenario_coverage_dag() -> None:
 
         try:
             import redis as redis_lib  # type: ignore[import]
+
             r = redis_lib.from_url(
                 os.getenv("REDIS_URL", "redis://localhost:6379/0"),
                 decode_responses=True,
@@ -178,11 +178,14 @@ def scenario_coverage_dag() -> None:
 
         untested = [at for at in _CANONICAL_ATTACK_TYPES if at not in tested]
         below_threshold = [
-            at for at, recall in recalls.items()
-            if recall < recall_threshold
+            at for at, recall in recalls.items() if recall < recall_threshold
         ]
 
-        coverage_fraction = len(tested) / len(_CANONICAL_ATTACK_TYPES) if _CANONICAL_ATTACK_TYPES else 0.0
+        coverage_fraction = (
+            len(tested) / len(_CANONICAL_ATTACK_TYPES)
+            if _CANONICAL_ATTACK_TYPES
+            else 0.0
+        )
 
         gaps = untested + [at for at in below_threshold if at not in untested]
 
@@ -221,7 +224,7 @@ def scenario_coverage_dag() -> None:
           `coverage_report_generated_at:{tenant_id}` → epoch ms
         """
         import time
-        import os
+
         import structlog
 
         log = structlog.get_logger(__name__)
@@ -253,6 +256,7 @@ def scenario_coverage_dag() -> None:
 
             # Write gap summary for dashboard consumption
             import json
+
             pipe.setex(
                 f"coverage_gaps:{tenant_id}",
                 window_s,
@@ -300,20 +304,24 @@ def scenario_coverage_dag() -> None:
 
         # Priority 1: untested types
         for at in gaps.get("untested", []):
-            recommendations.append({
-                "attack_type": at,
-                "priority": 1,
-                "reason": "never tested — zero detection coverage",
-            })
+            recommendations.append(
+                {
+                    "attack_type": at,
+                    "priority": 1,
+                    "reason": "never tested — zero detection coverage",
+                }
+            )
 
         # Priority 2: below threshold but tested
         for at in gaps.get("below_threshold", []):
             if at not in gaps.get("untested", []):
-                recommendations.append({
-                    "attack_type": at,
-                    "priority": 2,
-                    "reason": f"recall {recalls.get(at, 0.0):.4f} < threshold — Hard Rule #6",
-                })
+                recommendations.append(
+                    {
+                        "attack_type": at,
+                        "priority": 2,
+                        "reason": f"recall {recalls.get(at, 0.0):.4f} < threshold — Hard Rule #6",
+                    }
+                )
 
         recommendations.sort(key=lambda x: x["priority"])
 

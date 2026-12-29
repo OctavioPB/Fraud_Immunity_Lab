@@ -12,13 +12,12 @@ import unittest.mock as mock
 import pytest
 
 from ml.anomaly.drift_detector import (
-    AccountSegment,
-    DriftDetector,
-    DriftResult,
-    NeighborMatch,
     _SUSPICION_THRESHOLD,
     _THRESHOLD_DEFAULT,
     _THRESHOLD_HIGH_VALUE,
+    DriftDetector,
+    DriftResult,
+    NeighborMatch,
 )
 
 
@@ -86,9 +85,7 @@ class TestDetect:
             "vectors": {token: {"values": vector}}
         }
 
-    def _mock_clean_result(
-        self, account_token: str, personal_score: float
-    ) -> dict:
+    def _mock_clean_result(self, account_token: str, personal_score: float) -> dict:
         return {
             "matches": [
                 {
@@ -115,8 +112,10 @@ class TestDetect:
         account_token = "tok_abc"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.95  # above default 0.85 threshold
             )
@@ -134,8 +133,10 @@ class TestDetect:
         account_token = "tok_def"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.60  # well below 0.85 threshold
             )
@@ -152,8 +153,10 @@ class TestDetect:
         account_token = "tok_ghi"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.95  # no personal drift
             )
@@ -172,8 +175,10 @@ class TestDetect:
         account_token = "tok_jkl"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.50  # drift
             )
@@ -192,8 +197,10 @@ class TestDetect:
         account_token = "tok_new"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             # Empty matches — profile not found
             mock_clean.return_value.query.return_value = {"matches": []}
             mock_clean.return_value.fetch.return_value = {"vectors": {}}
@@ -212,8 +219,10 @@ class TestDetect:
         # Score between default and high-value thresholds should flag for high_value
         score_between_thresholds = (_THRESHOLD_DEFAULT + _THRESHOLD_HIGH_VALUE) / 2
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, score_between_thresholds
             )
@@ -227,7 +236,7 @@ class TestDetect:
                 account_token, "tx-007", embedding, account_segment="high_value"
             )
 
-        assert result_default.flagged is False   # above default threshold
+        assert result_default.flagged is False  # above default threshold
         assert result_high_value.flagged is True  # below high_value threshold
 
     def test_returns_drift_result_type(self) -> None:
@@ -235,8 +244,10 @@ class TestDetect:
         account_token = "tok_type"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.90
             )
@@ -252,8 +263,10 @@ class TestDetect:
         account_token = "tok_lat"
         embedding = [1.0] + [0.0] * 3071
 
-        with mock.patch.object(detector, "_get_clean_index") as mock_clean, \
-             mock.patch.object(detector, "_get_suspicious_index") as mock_sus:
+        with (
+            mock.patch.object(detector, "_get_clean_index") as mock_clean,
+            mock.patch.object(detector, "_get_suspicious_index") as mock_sus,
+        ):
             mock_clean.return_value.query.return_value = self._mock_clean_result(
                 account_token, 0.90
             )

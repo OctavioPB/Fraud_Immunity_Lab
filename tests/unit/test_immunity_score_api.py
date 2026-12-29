@@ -12,22 +12,21 @@ import unittest.mock as mock
 import pytest
 from fastapi.testclient import TestClient
 
-from api.middleware.auth import create_access_token, _decode_token, JWTAuthMiddleware
+from api.middleware.auth import JWTAuthMiddleware, _decode_token, create_access_token
 from api.schemas.immunity_score import (
     ImmunityScoreResponse,
-    ScenarioCoverageResponse,
-    ScoreComponents,
     ScoreHistoryResponse,
 )
 
-
 # ── Minimal app fixture with auth disabled ─────────────────────────────────────
+
 
 @pytest.fixture
 def client() -> TestClient:
     from fastapi import FastAPI
-    from api.routers.immunity_score import router
+
     from api.middleware.auth import JWTAuthMiddleware
+    from api.routers.immunity_score import router
 
     app = FastAPI()
     app.add_middleware(JWTAuthMiddleware, enforce=False)
@@ -68,9 +67,9 @@ def _mock_score_payload(tenant_id: str = "default") -> dict:
 
 # ── GET /immunity-score ────────────────────────────────────────────────────────
 
+
 class TestGetImmunityScore:
     def test_returns_200(self, client: TestClient) -> None:
-        from api.routers.immunity_score import get_calculator
         from api.services.score_calculator import ScoreCalculator
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
@@ -131,6 +130,7 @@ class TestGetImmunityScore:
 
 
 # ── GET /immunity-score/history ────────────────────────────────────────────────
+
 
 class TestGetScoreHistory:
     def _make_history_row(self, days_ago: int = 0) -> dict:
@@ -193,10 +193,14 @@ class TestGetScoreHistory:
 
 # ── GET /immunity-score/scenarios ──────────────────────────────────────────────
 
+
 class TestGetScenarioCoverage:
     def test_returns_200(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.build_scenario_coverage.return_value = [
@@ -210,8 +214,11 @@ class TestGetScenarioCoverage:
         assert resp.status_code == 200
 
     def test_response_lists_all_attack_types(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.build_scenario_coverage.return_value = [
@@ -226,8 +233,11 @@ class TestGetScenarioCoverage:
         assert len(data["attack_types"]) == len(_CANONICAL_ATTACK_TYPES)
 
     def test_coverage_fraction_in_range(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.build_scenario_coverage.return_value = [
@@ -246,6 +256,7 @@ class TestGetScenarioCoverage:
 
 
 # ── JWT auth middleware ────────────────────────────────────────────────────────
+
 
 class TestJWTAuthMiddleware:
     def test_create_and_decode_token(self) -> None:

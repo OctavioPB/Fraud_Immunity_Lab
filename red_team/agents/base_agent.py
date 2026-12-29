@@ -37,6 +37,7 @@ class BudgetExceededError(RuntimeError):
 
 # ── ScenarioConfig ────────────────────────────────────────────────────────────
 
+
 class ScenarioConfig(BaseModel):
     """Canonical output schema for every attacker agent. (Hard Rule #3 enforced)"""
 
@@ -54,6 +55,7 @@ class ScenarioConfig(BaseModel):
 
 
 # ── Kill-switch decorator ─────────────────────────────────────────────────────
+
 
 def require_red_team_enabled(fn):  # type: ignore[no-untyped-def]
     """Blocks execution when RED_TEAM_ENABLED != 'true'. (Hard Rule #5)"""
@@ -73,6 +75,7 @@ def require_red_team_enabled(fn):  # type: ignore[no-untyped-def]
 
 # ── Rate limiter ──────────────────────────────────────────────────────────────
 
+
 class _RateLimiter:
     """Token-bucket rate limiter for LLM API calls."""
 
@@ -91,6 +94,7 @@ class _RateLimiter:
 
 
 # ── Base agent ────────────────────────────────────────────────────────────────
+
 
 class BaseAgent(ABC):
     """
@@ -137,7 +141,9 @@ class BaseAgent(ABC):
     @staticmethod
     def _estimate_cost(prompt_tokens: int, completion_tokens: int) -> float:
         # gpt-4o pricing (2025) — update when model changes
-        return (prompt_tokens / 1_000_000) * 2.50 + (completion_tokens / 1_000_000) * 10.00
+        return (prompt_tokens / 1_000_000) * 2.50 + (
+            completion_tokens / 1_000_000
+        ) * 10.00
 
     def _check_budget(self, projected_additional: float = 0.0) -> None:
         if self._total_cost_usd + projected_additional > self._budget_usd:
@@ -252,7 +258,7 @@ class BaseAgent(ABC):
                     error=str(exc),
                 )
                 if attempt < _MAX_RETRIES:
-                    time.sleep(2 ** attempt)
+                    time.sleep(2**attempt)
 
         raise RuntimeError(
             f"generate_scenario exhausted {_MAX_RETRIES} retries"
@@ -298,7 +304,5 @@ class BaseAgent(ABC):
             "call_count": self._call_count,
             "total_cost_usd": round(self._total_cost_usd, 6),
             "budget_usd": self._budget_usd,
-            "budget_remaining_usd": round(
-                self._budget_usd - self._total_cost_usd, 6
-            ),
+            "budget_remaining_usd": round(self._budget_usd - self._total_cost_usd, 6),
         }

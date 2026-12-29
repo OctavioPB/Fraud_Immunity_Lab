@@ -55,6 +55,7 @@ class TestAssertRedTeamEnabled:
         monkeypatch.setenv("RED_TEAM_ENABLED", "false")
         try:
             from airflow.exceptions import AirflowSkipException
+
             with pytest.raises(AirflowSkipException):
                 assert_red_team_enabled()
         except ImportError:

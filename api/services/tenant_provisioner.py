@@ -51,7 +51,9 @@ class TenantProvisioner:
         """
         status = TenantProvisioningStatus()
 
-        self._provision_postgres(tenant_id, display_name, monthly_llm_budget_usd, status)
+        self._provision_postgres(
+            tenant_id, display_name, monthly_llm_budget_usd, status
+        )
         self._provision_redis(tenant_id, status)
         self._provision_neo4j(status)
         self._provision_pinecone(tenant_id, status)
@@ -102,7 +104,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"PostgreSQL: {exc}")
-            log.warning("tenant_postgres_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_postgres_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 2: Redis ──────────────────────────────────────────────────────────
 
@@ -132,7 +136,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"Redis: {exc}")
-            log.warning("tenant_redis_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_redis_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 3: Neo4j ──────────────────────────────────────────────────────────
 
@@ -175,7 +181,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"Pinecone (non-blocking): {exc}")
-            log.warning("tenant_pinecone_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_pinecone_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 5: Airflow ────────────────────────────────────────────────────────
 
@@ -185,8 +193,8 @@ class TenantProvisioner:
         status: TenantProvisioningStatus,
     ) -> None:
         try:
-            import urllib.request
             import json
+            import urllib.request
 
             variable_key = f"TENANT_{tenant_id.upper().replace('-', '_')}_ID"
             payload = json.dumps({"key": variable_key, "value": tenant_id}).encode()
@@ -212,7 +220,9 @@ class TenantProvisioner:
         except Exception as exc:
             # Airflow is optional in dev; missing it is a warning, not a hard failure
             status.errors.append(f"Airflow (non-blocking): {exc}")
-            log.warning("tenant_airflow_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_airflow_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Soft-delete ────────────────────────────────────────────────────────────
 

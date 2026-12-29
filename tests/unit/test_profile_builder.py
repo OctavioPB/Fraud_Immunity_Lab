@@ -9,7 +9,6 @@ import time
 
 import pytest
 
-from ml.embeddings.pii_tokenizer import PIITokenizer
 from ml.embeddings.profile_builder import ProfileBuilder, ProfileUpsertResult
 
 

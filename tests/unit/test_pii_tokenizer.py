@@ -7,7 +7,7 @@ Pinecone call. Tests use a fixed secret to ensure determinism.
 
 import pytest
 
-from ml.embeddings.pii_tokenizer import PIITokenizer, TokenizationReport
+from ml.embeddings.pii_tokenizer import PIITokenizer
 
 
 @pytest.fixture

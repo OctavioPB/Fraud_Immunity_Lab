@@ -21,7 +21,7 @@ Unknown paths fall back to the DEFAULT bucket.
 import os
 import time
 import uuid
-from typing import Callable
+from collections.abc import Callable
 
 import structlog
 from fastapi import Request, Response
@@ -34,14 +34,14 @@ _REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
 # (requests, window_seconds)
 _ENDPOINT_LIMITS: dict[str, tuple[int, int]] = {
-    "POST:/tenants":        (5,   60),
-    "GET:/immunity-score":  (60,  60),
-    "GET:/fraud-rings":     (30,  60),
-    "GET:/scenarios":       (60,  60),
-    "GET:/score-history":   (60,  60),
-    "POST:/auth/token":     (10,  60),
-    "WS:/ws/alerts":        (10,  60),
-    "DEFAULT":              (120, 60),
+    "POST:/tenants": (5, 60),
+    "GET:/immunity-score": (60, 60),
+    "GET:/fraud-rings": (30, 60),
+    "GET:/scenarios": (60, 60),
+    "GET:/score-history": (60, 60),
+    "POST:/auth/token": (10, 60),
+    "WS:/ws/alerts": (10, 60),
+    "DEFAULT": (120, 60),
 }
 
 
@@ -81,9 +81,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             try:
                 import redis as redis_lib  # type: ignore[import]
 
-                self._redis = redis_lib.from_url(
-                    self._redis_url, decode_responses=True
-                )
+                self._redis = redis_lib.from_url(self._redis_url, decode_responses=True)
             except Exception:
                 return None
         return self._redis

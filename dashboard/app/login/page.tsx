@@ -13,15 +13,9 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     const form = e.currentTarget;
-    const username = (
-      form.elements.namedItem("username") as HTMLInputElement
-    ).value;
-    const password = (
-      form.elements.namedItem("password") as HTMLInputElement
-    ).value;
-    const tenantId =
-      (form.elements.namedItem("tenant_id") as HTMLInputElement).value ||
-      "default";
+    const username = (form.elements.namedItem("username") as HTMLInputElement).value;
+    const password = (form.elements.namedItem("password") as HTMLInputElement).value;
+    const tenantId = (form.elements.namedItem("tenant_id") as HTMLInputElement).value || "default";
 
     try {
       const res = await fetch("/api/auth/login", {
@@ -119,9 +113,7 @@ export default function LoginPage() {
           }}
         >
           {/* Gold accent bar */}
-          <div
-            style={{ height: 3, backgroundColor: "var(--gold)" }}
-          />
+          <div style={{ height: 3, backgroundColor: "var(--gold)" }} />
 
           <div style={{ padding: "32px 36px 36px" }}>
             <h1
@@ -133,10 +125,7 @@ export default function LoginPage() {
                 margin: "0 0 4px",
               }}
             >
-              Sign{" "}
-              <em style={{ fontStyle: "italic", color: "var(--primary)" }}>
-                in
-              </em>
+              Sign <em style={{ fontStyle: "italic", color: "var(--primary)" }}>in</em>
             </h1>
             <p
               style={{
@@ -151,16 +140,9 @@ export default function LoginPage() {
             </p>
 
             <form onSubmit={handleSubmit}>
-              <fieldset
-                style={{ border: "none", padding: 0, margin: 0 }}
-              >
+              <fieldset style={{ border: "none", padding: 0, margin: 0 }}>
                 <Field label="Username" name="username" type="text" />
-                <Field
-                  label="Password"
-                  name="password"
-                  type="password"
-                  style={{ marginTop: 16 }}
-                />
+                <Field label="Password" name="password" type="password" style={{ marginTop: 16 }} />
                 <Field
                   label="Tenant ID"
                   name="tenant_id"
@@ -193,9 +175,7 @@ export default function LoginPage() {
                   marginTop: 24,
                   width: "100%",
                   padding: "12px",
-                  backgroundColor: loading
-                    ? "var(--primary-60)"
-                    : "var(--primary)",
+                  backgroundColor: loading ? "var(--primary-60)" : "var(--primary)",
                   color: "var(--white)",
                   border: "none",
                   borderRadius: 8,

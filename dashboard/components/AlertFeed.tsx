@@ -7,10 +7,7 @@ import type { AlertEvent } from "@/lib/api";
 
 const MAX_ALERTS = 50;
 
-const SEVERITY_STYLE: Record<
-  string,
-  { bg: string; text: string; dot: string; label: string }
-> = {
+const SEVERITY_STYLE: Record<string, { bg: string; text: string; dot: string; label: string }> = {
   high: {
     bg: "#FDEAEA",
     text: "#7A1020",
@@ -73,9 +70,7 @@ function ConnectionBadge({ status }: { status: "connecting" | "connected" | "dis
           borderRadius: "50%",
           backgroundColor: styles.dot,
           flexShrink: 0,
-          ...(status === "connected"
-            ? { boxShadow: `0 0 0 2px rgba(39,185,124,0.3)` }
-            : {}),
+          ...(status === "connected" ? { boxShadow: `0 0 0 2px rgba(39,185,124,0.3)` } : {}),
         }}
       />
       {styles.label}
@@ -85,9 +80,9 @@ function ConnectionBadge({ status }: { status: "connecting" | "connected" | "dis
 
 export default function AlertFeed({ tenantId }: { tenantId: string }) {
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
-  const [wsStatus, setWsStatus] = useState<
-    "connecting" | "connected" | "disconnected"
-  >("connecting");
+  const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">(
+    "connecting"
+  );
   const wsRef = useRef<WebSocket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -198,8 +193,7 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
               lineHeight: 1.25,
             }}
           >
-            Real-Time{" "}
-            <em style={{ fontStyle: "italic" }}>Detections</em>
+            Real-Time <em style={{ fontStyle: "italic" }}>Detections</em>
           </h2>
           <p
             style={{
@@ -260,8 +254,8 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
             {wsStatus === "connecting"
               ? "Connecting to alert stream…"
               : wsStatus === "disconnected"
-              ? "WebSocket disconnected — retrying in 5 s"
-              : "Waiting for detection events…"}
+                ? "WebSocket disconnected — retrying in 5 s"
+                : "Waiting for detection events…"}
           </div>
         ) : (
           <div
@@ -412,10 +406,11 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
                       minWidth: 60,
                     }}
                   >
-                    {new Date(alert.detected_at_ms).toLocaleTimeString(
-                      "en-US",
-                      { hour: "2-digit", minute: "2-digit", second: "2-digit" }
-                    )}
+                    {new Date(alert.detected_at_ms).toLocaleTimeString("en-US", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })}
                   </span>
                 </div>
               );

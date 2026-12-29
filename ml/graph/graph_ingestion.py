@@ -68,9 +68,7 @@ class IngestionStats:
 
     @property
     def total_written(self) -> int:
-        return (
-            self.transactions_written + self.logins_written + self.devices_written
-        )
+        return self.transactions_written + self.logins_written + self.devices_written
 
     @property
     def elapsed_seconds(self) -> float:
@@ -147,10 +145,9 @@ class GraphIngestionConsumer:
         sender_token = self._tokenizer.tokenize(raw_account_id)
         # Receiver: use merchant as proxy receiver for card transactions;
         # for P2P use metadata.receiver_account_id if present.
-        raw_receiver = (
-            event.get("metadata", {}).get("receiver_account_id")
-            or event.get("merchant_id", "unknown")
-        )
+        raw_receiver = event.get("metadata", {}).get(
+            "receiver_account_id"
+        ) or event.get("merchant_id", "unknown")
         receiver_token = (
             self._tokenizer.tokenize(raw_receiver)
             if raw_receiver != event.get("merchant_id", "unknown")
@@ -191,8 +188,7 @@ class GraphIngestionConsumer:
         geo = event.get("geo") or {}
         metadata = event.get("metadata") or {}
         is_synthetic = (
-            metadata.get("synthetic") == "true"
-            or metadata.get("synthetic") is True
+            metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
         )
 
         return {
@@ -304,9 +300,7 @@ class GraphIngestionConsumer:
                     device_id=params["device_id"],
                 )
             else:
-                GraphDB.run_query(
-                    self._get_driver(), self._UPSERT_DEVICE_QUERY, params
-                )
+                GraphDB.run_query(self._get_driver(), self._UPSERT_DEVICE_QUERY, params)
             self._stats.devices_written += 1
             return True
         except Exception as exc:
@@ -469,13 +463,17 @@ class BatchBackfillLoader:
         raw_account_id = event.get("account_id", "")
         sender_token = self._tokenizer.tokenize(raw_account_id)
         metadata = event.get("metadata") or {}
-        raw_receiver = metadata.get("receiver_account_id") or event.get("merchant_id", "unknown")
+        raw_receiver = metadata.get("receiver_account_id") or event.get(
+            "merchant_id", "unknown"
+        )
         receiver_token = (
             self._tokenizer.tokenize(raw_receiver)
             if metadata.get("receiver_account_id")
             else f"merchant_{raw_receiver}"
         )
-        is_synthetic = metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
+        is_synthetic = (
+            metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
+        )
 
         return {
             "transaction_id": event.get("transaction_id", ""),
@@ -591,7 +589,12 @@ class BatchBackfillLoader:
                         error=str(exc),
                     )
                     results.append(
-                        {"segment": segment, "total_rows": 0, "batches_written": 0, "errors": -1}
+                        {
+                            "segment": segment,
+                            "total_rows": 0,
+                            "batches_written": 0,
+                            "errors": -1,
+                        }
                     )
 
         elapsed_ms = int(time.time() * 1000) - start_ms
@@ -608,7 +611,10 @@ class BatchBackfillLoader:
             "per_segment": results,
         }
 
-        log.info("backfill_complete", **{k: v for k, v in summary.items() if k != "per_segment"})
+        log.info(
+            "backfill_complete",
+            **{k: v for k, v in summary.items() if k != "per_segment"},
+        )
 
         if self._driver:
             self._driver.close()

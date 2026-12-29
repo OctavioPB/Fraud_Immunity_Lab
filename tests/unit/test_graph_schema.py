@@ -5,7 +5,6 @@ Verifies Cypher file parsing, query loading, and constants.
 No live Neo4j instance required.
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -28,7 +27,14 @@ class TestNodeLabels:
         assert NodeLabel.TRANSACTION == "Transaction"
 
     def test_all_labels_pascal_case(self) -> None:
-        for attr in ("ACCOUNT", "TRANSACTION", "DEVICE", "MERCHANT", "IP_ADDRESS", "FRAUD_RING"):
+        for attr in (
+            "ACCOUNT",
+            "TRANSACTION",
+            "DEVICE",
+            "MERCHANT",
+            "IP_ADDRESS",
+            "FRAUD_RING",
+        ):
             label = getattr(NodeLabel, attr)
             assert label[0].isupper(), f"{label} is not PascalCase"
 
@@ -38,7 +44,13 @@ class TestRelTypes:
         assert RelType.SENT_TO == "SENT_TO"
 
     def test_all_rel_types_screaming_snake_case(self) -> None:
-        for attr in ("SENT_TO", "LOGGED_IN_FROM", "USED_DEVICE", "TRANSACTED_AT", "INCLUDES"):
+        for attr in (
+            "SENT_TO",
+            "LOGGED_IN_FROM",
+            "USED_DEVICE",
+            "TRANSACTED_AT",
+            "INCLUDES",
+        ):
             rel = getattr(RelType, attr)
             assert rel == rel.upper(), f"{rel} is not SCREAMING_SNAKE_CASE"
             assert " " not in rel
@@ -102,9 +114,9 @@ class TestGraphDBLoadQuery:
             if "louvain_project" in cypher_file.name:
                 continue
             # Ensure no f-string-style or %-style interpolation
-            assert "%" not in content.replace("//", ""), (
-                f"{cypher_file.name} contains %-style interpolation"
-            )
+            assert "%" not in content.replace(
+                "//", ""
+            ), f"{cypher_file.name} contains %-style interpolation"
 
 
 class TestQueriesNoPIIInterpolation:
