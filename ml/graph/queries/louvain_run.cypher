@@ -19,6 +19,7 @@ YIELD nodeId, communityId
 WITH gds.util.asNode(nodeId) AS account, communityId
 RETURN
   communityId                    AS community_id,
+  account.tenant_id              AS tenant_id,
   collect(account.account_id)   AS member_account_ids,
   count(account)                 AS member_count
 ORDER BY member_count DESC

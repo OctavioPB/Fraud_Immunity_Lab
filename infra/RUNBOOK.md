@@ -230,3 +230,4 @@ docker scout cves fraud-immunity-lab-api:latest
 - **Dead-letter messages** store the original bytes in `raw_b64`. Decode that field to replay an event.
 - **`LIVE_DETECTION_ENABLED`** is `false` by default. When it is `true`, every transaction makes a paid OpenAI call.
 - **Amounts** are whole currency units (125.50 means $125.50), not cents.
+- **Neo4j constraints** are defined in `ml/graph/queries/constraints.cypher`. IDs are unique within a tenant. For a database created before 2026-12-29, run `make seed` once to replace the old global constraints; data is kept.

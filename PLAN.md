@@ -399,11 +399,12 @@ ImmunityScore (0–100) =
 | D10 | The attack type leaks into embedded text, and the reference profiles resemble the test events | Read | 12 |
 | D11 | The injector loses the payment channel, because the event is rebuilt before publishing | Read | 12 |
 | D12 | A non-synthetic fraud ring scores at most 0.80, below the 0.85 alert threshold | Reproduced | 12 |
-| D13 | Ring signals look empty without login or device data; the graph date filter may be invalid | Read, needs Neo4j | 12 |
+| D13 | Ring detection always fails: Neo4j rejects the graph projection (`louvain_project.cypher`). Ring signals also look empty without login or device data | First part reproduced | 12 |
 | D14 | Retraining decisions use random numbers | Read | 12 |
 | D15 | An untested tenant scores 48.5 | Reproduced | 12 |
 | D16 | The red-team run and drift detection ignore the tenant | Read | 12 |
 | D17 | Injected transfers have no receiving account, so laundering chains never form | Read | 15 |
+| D18 | The fraud-rings API always shows sample data: it calls `run_query()` without a driver, and the error is hidden by the fallback. It also reads `detected_at_ms`, while detection stores `detected_at` | First part reproduced | 12 |
 
 ### Decisions needed from the product owner
 
@@ -421,7 +422,7 @@ ImmunityScore (0–100) =
 
 ### Event flow
 - [x] **D1** Normalize `datetime` to epoch milliseconds in `ingestion/schemas/models.py` for all three events. Add a round-trip test: build → serialize → deserialize → validate
-- [ ] **D3** Add entry points and `docker-compose.yml` services for the consumers, graph ingestion and the Celery worker. *Written, and the compose file is valid; the containers have not been started yet*
+- [x] **D3** Add entry points and `docker-compose.yml` services for the consumers, graph ingestion and the Celery worker. *All started on 2026-12-29; the consumers read every event. The worker needed a Kombu version pin*
 - [x] **D2** Connect the transaction consumer to the detection pipeline behind `LIVE_DETECTION_ENABLED`, **default `false`**. Today each transaction would trigger a paid OpenAI call; the flag stays off until Sprint 14 provides a local detector
 - [x] Decide Q3 and align the schema text, injector and dashboard
 
@@ -445,9 +446,10 @@ ImmunityScore (0–100) =
 
 - [x] Block network access in unit tests, so that no test can reach OpenAI, Redis or Kafka
 - [x] **D7** Limit the kill-switch check to DAGs that generate or inject synthetic data. Add the missing check to `profile_refresh_dag.py`, which injects synthetic profiles. Create `.secrets.baseline`
-- [ ] Add a CI job with real Kafka, Redis, PostgreSQL and Neo4j for integration tests. *Written; not run yet*
+- [ ] Add a CI job with real Kafka, Redis, PostgreSQL and Neo4j for integration tests. *Its steps pass locally; the job itself has not run on GitHub*
 - [x] Limit the synthetic-tag check to files that write data, and reject data marked `synthetic: False`. This exposed the onboarding DAG, which labelled its generated history as live; now fixed
 - [x] Repair the ESLint configuration, which crashed before checking anything
+- [x] Make the Neo4j uniqueness constraints per tenant, and look up nodes by tenant and ID together. `make seed` also upgrades existing databases
 - [ ] Raise unit test coverage from 50% to the 80% that CI requires. Most DAGs, `tenant_provisioner.py`, `admin.py` and `synthetic_profile_injector.py` have little or none
 - [x] Format the repo with Black and Prettier, and apply the automatic Ruff fixes
 - [ ] Fix the 261 remaining Ruff findings by hand. Most are long lines (86), `random` used for test data (56) and `Any` types (44)
@@ -458,7 +460,7 @@ ImmunityScore (0–100) =
 - An integration test publishes one event of each type and finds it stored, with nothing in the dead-letter topic
 - A budget of $0 blocks every AI call
 
-**Status (2026-12-29): gate not met.** Unit tests pass with no network, and the $0 budget rule is tested. Still open: the integration test on real services, and CI, which fails on coverage and the remaining Ruff findings.
+**Status (2026-12-29): gate not met.** Unit tests pass with no network, the $0 budget rule is tested, and the integration tests pass repeatedly on real services. CI still fails on coverage and the remaining Ruff findings.
 
 ---
 
@@ -482,8 +484,8 @@ ImmunityScore (0–100) =
 - [ ] **D12** Remove the synthetic share from the ring risk score, rescale the weights and review the threshold
 - [ ] **D13** Use `OPTIONAL MATCH` for IP and device signals, and correct the date filter. Verify both on a real Neo4j
 - [ ] Count distinct accounts, not rows, in `cluster_signals.cypher`. Repeat logins from one account look like device sharing
-- [ ] Replace the single-property uniqueness constraints in `infra/seed.sh`, which conflict with per-tenant `MERGE`
 - [ ] Label profiles built from generated history as synthetic. Onboarding and the profile refresh store them as `legitimate` with no tag
+- [ ] **D18** Fix the fraud-rings query, and stop showing sample rings when Neo4j fails
 - [ ] Rename the "precision" metric, which measures the share of synthetic rings. Report recall on injected rings
 - [ ] Replace Louvain with Leiden, weighted by amount (R11)
 

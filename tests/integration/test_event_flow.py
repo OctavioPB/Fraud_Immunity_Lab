@@ -96,6 +96,116 @@ def test_each_event_type_reaches_the_graph(monkeypatch: pytest.MonkeyPatch) -> N
     assert [_topic_size(f"{t}.dead_letter") for t in topics] == dead_before
 
 
+def test_two_tenants_can_share_ids_without_mixing_data() -> None:
+    from ml.embeddings.pii_tokenizer import PIITokenizer
+    from ml.graph.community_detection import CommunityDetector, FraudRing
+    from ml.graph.graph_ingestion import BatchBackfillLoader, GraphIngestionConsumer
+    from ml.graph.schema import GraphDB
+
+    run = uuid.uuid4().hex[:8]
+    tenants = [f"it-{run}-a", f"it-{run}-b"]
+    tokenizer = PIITokenizer(secret=b"integration-test")
+    now_ms = int(time.time() * 1000)
+
+    def transaction(kind: str) -> dict:
+        return {
+            "transaction_id": f"tx-{kind}-{run}",
+            "account_id": f"sender-{run}",
+            "amount": 10.0,
+            "currency": "USD",
+            "merchant_id": f"shop-{run}",
+            "timestamp": now_ms,
+            "channel": "wire",
+            "metadata": {
+                "receiver_account_id": f"receiver-{run}",
+                "synthetic": "true",
+                "origin": "red_team",
+            },
+        }
+
+    def login(account: str) -> dict:
+        return {
+            "session_id": f"session-{account}-{run}",
+            "account_id": f"{account}-{run}",
+            "ip_address": f"ip-{run}",
+            "device_id": f"device-{run}",
+            "os": "Android 14",
+            "app_version": "1.0",
+            "timestamp": now_ms,
+            "success": True,
+            "metadata": {"synthetic": "true", "device_id": f"device-{run}"},
+        }
+
+    driver = GraphDB.get_driver()
+    try:
+        for tenant in tenants:
+            consumer = GraphIngestionConsumer(
+                driver=driver, tokenizer=tokenizer, tenant_id=tenant
+            )
+            assert consumer.write_transaction(transaction("live"))
+            loader = BatchBackfillLoader(
+                driver=driver, tokenizer=tokenizer, tenant_id=tenant
+            )
+            result = loader.load_segment("retail_banking", [transaction("batch")])
+            assert result["errors"] == 0
+            for account in ("sender", "receiver"):
+                assert consumer.write_login(login(account))
+
+        members = [
+            tokenizer.tokenize(f"sender-{run}"),
+            tokenizer.tokenize(f"receiver-{run}"),
+        ]
+        detector = CommunityDetector(driver=driver)
+        signals = detector._fetch_cluster_signals(members, now_ms - 1000, tenants[0])
+        ring = FraudRing(
+            ring_id=f"ring-{run}",
+            community_id=1,
+            member_account_ids=members,
+            risk_score=0.9,
+            signals=["unidirectional_flow"],
+            total_flow=20.0,
+            unidirectional_ratio=1.0,
+            shared_ip_count=0,
+            shared_device_count=0,
+            synthetic=True,
+            tenant_id=tenants[0],
+        )
+        detector._persist_fraud_ring(ring)
+
+        counts = GraphDB.run_query(
+            driver,
+            """
+            MATCH (n) WHERE n.tenant_id IN $tenants AND NOT n:FraudRing
+            RETURN n.tenant_id AS tenant, labels(n)[0] AS label, count(*) AS total
+            """,
+            {"tenants": tenants},
+        )
+        owners = GraphDB.run_query(
+            driver,
+            """
+            MATCH (r:FraudRing {ring_id: $ring_id})-[:INCLUDES]->(a:Account)
+            RETURN r.tenant_id AS ring, collect(a.tenant_id) AS members
+            """,
+            {"ring_id": ring.ring_id},
+        )
+    finally:
+        driver.close()
+
+    totals = {(row["tenant"], row["label"]): row["total"] for row in counts}
+    expected = {"Account": 2, "Merchant": 1, "Device": 1, "Transaction": 2}
+    assert totals == {
+        (tenant, label): total
+        for tenant in tenants
+        for label, total in expected.items()
+    }
+    assert owners == [{"ring": tenants[0], "members": [tenants[0]] * 2}]
+    # Two transfers in this tenant only; the other tenant has the same IDs
+    assert signals["total_flow"] == 20.0
+    assert signals["edge_count"] == 2
+    assert signals["shared_ip_count"] == 1
+    assert signals["shared_device_count"] == 1
+
+
 def test_score_history_can_be_written_and_read() -> None:
     from api.schemas.immunity_score import ScoreComponents
     from api.services.score_calculator import ScoreCalculator

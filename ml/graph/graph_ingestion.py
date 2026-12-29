@@ -434,6 +434,7 @@ class BatchBackfillLoader:
         batch_size: Number of rows per UNWIND call (default 500).
         parallelism: Number of concurrent segment threads (default 4).
         dry_run: If True, validates data but does not write to Neo4j.
+        tenant_id: Tenant that owns the loaded data.
     """
 
     _BATCH_QUERY = GraphDB.load_query("batch_upsert_transactions.cypher")
@@ -446,11 +447,13 @@ class BatchBackfillLoader:
         batch_size: int = _BATCH_SIZE,
         parallelism: int = _BATCH_PARALLELISM,
         dry_run: bool = False,
+        tenant_id: str = "default",
     ) -> None:
         self._driver = driver
         self._tokenizer = tokenizer or PIITokenizer()
         self._batch_size = batch_size
         self._parallelism = parallelism
+        self._tenant_id = tenant_id
         self._dry_run = dry_run
 
     def _get_driver(self) -> Any:
@@ -487,6 +490,7 @@ class BatchBackfillLoader:
             "synthetic": is_synthetic,
             "origin": metadata.get("origin", "live"),
             "segment": metadata.get("segment", "retail_banking"),
+            "tenant_id": self._tenant_id,
         }
 
     def _write_batch(self, rows: list[dict[str, Any]]) -> int:

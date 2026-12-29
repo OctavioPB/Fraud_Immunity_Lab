@@ -5,6 +5,7 @@ Verifies Cypher file parsing, query loading, and constants.
 No live Neo4j instance required.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -141,3 +142,26 @@ class TestQueriesNoPIIInterpolation:
         query = GraphDB.load_query("get_fraud_rings.cypher")
         assert "$min_risk_score" in query
         assert "$since_ms" in query
+
+
+class TestTenantScopedIds:
+    """IDs are unique per tenant, so a lookup by ID alone can cross tenants."""
+
+    def test_nodes_are_never_matched_by_id_alone(self) -> None:
+        root = _QUERIES_DIR.parents[2]
+        files = [*_QUERIES_DIR.glob("*.cypher"), root / "api" / "routers" / "admin.py"]
+        node = re.compile(
+            r"\(\w*:(?:Account|Transaction|Device|Merchant|FraudRing)\s*\{([^}]*)\}"
+        )
+        found = [
+            (f.name, props)
+            for f in files
+            for props in node.findall(f.read_text(encoding="utf-8"))
+        ]
+        assert found
+        assert [item for item in found if "tenant_id" not in item[1]] == []
+
+    def test_seed_reads_the_same_constraints_file(self) -> None:
+        seed = (_QUERIES_DIR.parents[2] / "infra" / "seed.sh").read_text("utf-8")
+        assert "/queries/constraints.cypher" in seed
+        assert "CREATE CONSTRAINT" not in seed

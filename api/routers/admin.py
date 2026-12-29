@@ -190,9 +190,8 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
             driver,
             """
             UNWIND $accounts AS acc_id
-            MERGE (a:Account {account_id: acc_id})
-            SET a.tenant_id    = $tenant_id,
-                a.synthetic     = true,
+            MERGE (a:Account {account_id: acc_id, tenant_id: $tenant_id})
+            SET a.synthetic     = true,
                 a.label         = 'unknown',
                 a.created_at_ms = $now_ms
             """,
@@ -215,8 +214,8 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
             driver,
             """
             UNWIND $txns AS t
-            MATCH (src:Account {account_id: t.src}),
-                  (dst:Account {account_id: t.dst})
+            MATCH (src:Account {account_id: t.src, tenant_id: $tenant_id}),
+                  (dst:Account {account_id: t.dst, tenant_id: $tenant_id})
             MERGE (src)-[r:SENT_TO {transaction_id: t.txn_id}]->(dst)
             SET r.amount    = t.amount,
                 r.timestamp = t.ts,
@@ -252,15 +251,14 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
             GraphDB.run_query(
                 driver,
                 """
-                MERGE (r:FraudRing {ring_id: $ring_id})
+                MERGE (r:FraudRing {ring_id: $ring_id, tenant_id: $tenant_id})
                 SET r.risk_score    = $risk_score,
                     r.signals       = $signals,
                     r.synthetic      = true,
-                    r.tenant_id     = $tenant_id,
                     r.detected_at_ms = $now_ms
                 WITH r
                 UNWIND $members AS acc_id
-                MATCH (a:Account {account_id: acc_id})
+                MATCH (a:Account {account_id: acc_id, tenant_id: $tenant_id})
                 MERGE (r)-[:INCLUDES]->(a)
                 """,
                 {

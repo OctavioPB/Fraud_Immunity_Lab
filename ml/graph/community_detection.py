@@ -73,6 +73,7 @@ class FraudRing:
         synthetic: True if ring members are from a red-team injection.
         detected_at_ms: Detection timestamp.
         dag_run_id: Airflow DAG run ID for traceability.
+        tenant_id: Tenant that owns the ring and its members.
     """
 
     ring_id: str
@@ -87,6 +88,7 @@ class FraudRing:
     synthetic: bool = False
     detected_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     dag_run_id: str | None = None
+    tenant_id: str = "default"
 
     @property
     def member_count(self) -> int:
@@ -234,12 +236,17 @@ class CommunityDetector:
         self,
         member_account_ids: list[str],
         since_ms: int,
+        tenant_id: str,
     ) -> dict[str, Any]:
         query = GraphDB.load_query("cluster_signals.cypher")
         results = GraphDB.run_query(
             self._get_driver(),
             query,
-            {"account_ids": member_account_ids, "since_ms": since_ms},
+            {
+                "account_ids": member_account_ids,
+                "since_ms": since_ms,
+                "tenant_id": tenant_id,
+            },
         )
         if results:
             return results[0]
@@ -269,6 +276,7 @@ class CommunityDetector:
                 "synthetic": ring.synthetic,
                 "detected_at_ms": ring.detected_at_ms,
                 "dag_run_id": ring.dag_run_id or "",
+                "tenant_id": ring.tenant_id,
             },
         )
 
@@ -363,13 +371,14 @@ class CommunityDetector:
         for community in communities:
             member_ids: list[str] = community.get("member_account_ids", [])
             community_id = int(community.get("community_id", 0))
+            tenant_id = community.get("tenant_id") or "default"
             member_count = int(community.get("member_count", 0))
 
             if member_count < min_size:
                 continue
 
             # Fetch risk signals for this cluster
-            signals_data = self._fetch_cluster_signals(member_ids, since_ms)
+            signals_data = self._fetch_cluster_signals(member_ids, since_ms, tenant_id)
 
             total_flow = float(signals_data.get("total_flow") or 0.0)
             edge_count = int(signals_data.get("edge_count") or 0)
@@ -403,6 +412,7 @@ class CommunityDetector:
                 shared_device_count=shared_device_count,
                 synthetic=synthetic_edge_count > 0,
                 dag_run_id=self._dag_run_id,
+                tenant_id=tenant_id,
             )
 
             rings_detected += 1

@@ -377,6 +377,7 @@ services:
       PINECONE_ENVIRONMENT: ${PINECONE_ENVIRONMENT:-us-east-1}
     volumes:
       - ./infra:/scripts
+      - ./ml/graph/queries/constraints.cypher:/queries/constraints.cypher:ro
     depends_on:
       kafka:
         condition: service_healthy
