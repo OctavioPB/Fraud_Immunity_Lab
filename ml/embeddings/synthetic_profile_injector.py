@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from ingestion.dry_run import resolve_dry_run
 from ml.embeddings.pii_tokenizer import PIITokenizer
 
 if TYPE_CHECKING:
@@ -77,12 +78,7 @@ class SyntheticProfileInjector:
     ) -> None:
         self._openai_key = openai_api_key or os.getenv("OPENAI_API_KEY", "")
         self._pc_key = pinecone_api_key or os.getenv("PINECONE_API_KEY", "")
-        self._dry_run = (
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower()
-            == "true"
-        )
+        self._dry_run = resolve_dry_run(dry_run)
         self._tokenizer = tokenizer or PIITokenizer()
         self._index: Any | None = None
 

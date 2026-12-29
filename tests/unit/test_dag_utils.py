@@ -10,6 +10,11 @@ import unittest.mock as mock
 
 import pytest
 
+from ingestion.dry_run import resolve_dry_run
+from ingestion.producers.synthetic_producer import SyntheticProducer
+from ml.embeddings.profile_builder import ProfileBuilder
+from ml.embeddings.synthetic_profile_injector import SyntheticProfileInjector
+from red_team.agents.audit import AuditProducer
 from red_team.dags.shared.dag_utils import (
     assert_red_team_enabled,
     get_budget_cap_usd,
@@ -98,6 +103,33 @@ class TestIsDryRun:
     def test_true_when_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
         assert is_dry_run() is True
+
+
+class TestDryRunValues:
+    """Only "false" may send events live. Every reader shares the same rule."""
+
+    @pytest.mark.parametrize("value", ["1", "yes", "on", "ture", "", "0", " TRUE "])
+    def test_anything_else_is_dry(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", value)
+        assert is_dry_run() is True
+        assert SyntheticProducer()._dry_run is True
+        assert AuditProducer()._dry_run is True
+        assert ProfileBuilder()._dry_run is True
+        assert SyntheticProfileInjector()._dry_run is True
+        with mock.patch(_READ, return_value=value):
+            assert is_dry_run() is True
+
+    @pytest.mark.parametrize("value", ["false", " False "])
+    def test_false_is_live(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", value)
+        assert is_dry_run() is False
+        assert resolve_dry_run() is False
+
+    def test_unset_is_live(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("SYNTHETIC_INJECTION_DRY_RUN")
+        assert is_dry_run() is False
 
 
 _READ = "red_team.dags.shared.dag_utils._read_airflow_variable"

@@ -10,9 +10,12 @@ Design rules:
 import json
 import os
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 import structlog
+
+from ingestion.dry_run import DRY_RUN_FLAG, parse_dry_run
 
 logger = structlog.get_logger(__name__)
 
@@ -53,7 +56,7 @@ def _read_airflow_variable(name: str) -> str | None:
     return None
 
 
-def _read_flag(name: str, *, if_unreadable: bool) -> bool:
+def _read_flag(name: str, *, if_unreadable: bool, parse: Callable[[str], bool]) -> bool:
     """Read a flag from Airflow, else the env var. Failed reads give the safe value."""
     try:
         value = _read_airflow_variable(name)
@@ -64,7 +67,7 @@ def _read_flag(name: str, *, if_unreadable: bool) -> bool:
         return if_unreadable
     if value is None:
         value = os.getenv(name, "false")
-    return value.strip().lower() == "true"
+    return parse(value)
 
 
 # ── Kill-switch ───────────────────────────────────────────────────────────────
@@ -77,7 +80,11 @@ def get_red_team_enabled() -> bool:
     If Airflow cannot be read, red-teaming is off, whatever the env var says.
     Hard Rule #5: this is the canonical check — use nowhere else.
     """
-    return _read_flag("RED_TEAM_ENABLED", if_unreadable=False)
+    return _read_flag(
+        "RED_TEAM_ENABLED",
+        if_unreadable=False,
+        parse=lambda value: value.strip().lower() == "true",
+    )
 
 
 def assert_red_team_enabled() -> None:
@@ -177,10 +184,11 @@ def get_dag_run_id(context: dict[str, Any] | None = None) -> str | None:
 
 def is_dry_run() -> bool:
     """
-    True when SYNTHETIC_INJECTION_DRY_RUN is set: events are logged, not sent.
+    True unless SYNTHETIC_INJECTION_DRY_RUN is "false" or not set at all.
+    In a dry run, events are logged, not sent.
     If Airflow cannot be read, this is a dry run, whatever the env var says.
     """
-    return _read_flag("SYNTHETIC_INJECTION_DRY_RUN", if_unreadable=True)
+    return _read_flag(DRY_RUN_FLAG, if_unreadable=True, parse=parse_dry_run)
 
 
 # ── Webhooks ───────────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ from typing import Any
 import structlog
 from confluent_kafka import Producer
 
+from ingestion.dry_run import resolve_dry_run
 from ingestion.schemas.registry import SchemaRegistry, load_schema, serialize
 
 logger = structlog.get_logger(__name__)
@@ -60,11 +61,7 @@ class SyntheticProducer:
 
     def __init__(self, dry_run: bool | None = None) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-        self._dry_run = (
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
-        )
+        self._dry_run = resolve_dry_run(dry_run)
 
         self._tx_topic = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")
         self._login_topic = os.getenv("KAFKA_TOPIC_LOGINS", "logins")

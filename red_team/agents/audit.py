@@ -18,6 +18,8 @@ from typing import Any
 
 import structlog
 
+from ingestion.dry_run import resolve_dry_run
+
 logger = structlog.get_logger(__name__)
 
 _AUDIT_TOPIC = "synthetic_audit"
@@ -52,11 +54,7 @@ class AuditProducer:
 
     def __init__(self, dry_run: bool | None = None) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-        self._dry_run = (
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
-        )
+        self._dry_run = resolve_dry_run(dry_run)
         self._topic = _AUDIT_TOPIC
         self._producer = None
 
@@ -135,11 +133,7 @@ def make_audit_record(
         agent_version=agent_version,
         generated_at_ms=int(time.time() * 1000),
         injected_at_ms=injected_at_ms,
-        dry_run=(
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
-        ),
+        dry_run=resolve_dry_run(dry_run),
         cost_usd=cost_usd,
         validation_passed=validation_passed,
         pii_detected=pii_detected,

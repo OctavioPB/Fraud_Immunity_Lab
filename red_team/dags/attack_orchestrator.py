@@ -244,7 +244,7 @@ def attack_orchestrator() -> None:
     ) -> dict[str, Any]:
         """
         Translate the validated ScenarioConfig into Kafka events and publish.
-        Respects SYNTHETIC_INJECTION_DRY_RUN — logs only when true.
+        Respects SYNTHETIC_INJECTION_DRY_RUN — a dry run only logs events.
         Full event payloads go to Kafka; only the summary is returned via XCom.
         """
         assert_red_team_enabled()
