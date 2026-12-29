@@ -1,0 +1,15 @@
+FROM apache/airflow:2.10.3-python3.11
+
+COPY requirements-airflow.txt /requirements-airflow.txt
+# Naming Airflow's own version stops pip from replacing it
+RUN pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" -r /requirements-airflow.txt \
+    && pip check
+
+# DAGs import red_team, ml, api and ingestion as packages
+WORKDIR /opt/airflow/project
+ENV PYTHONPATH=/opt/airflow/project
+
+COPY red_team/ ./red_team/
+COPY ml/ ./ml/
+COPY api/ ./api/
+COPY ingestion/ ./ingestion/

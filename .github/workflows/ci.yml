@@ -89,6 +89,11 @@ jobs:
           DATABASE_URL: postgresql://airflow:airflow@localhost:5432/airflow
         run: pytest tests/integration/test_event_flow.py -v -m integration
 
+      - name: Airflow image can run every DAG
+        run: |
+          docker compose run --build --rm -T airflow-scheduler \
+            python - < infra/check_airflow_dags.py
+
       - name: Service logs
         if: failure()
         run: docker compose logs --tail 100

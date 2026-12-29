@@ -1,0 +1,9 @@
+# What the DAGs need on top of the apache/airflow image (infra/Dockerfile.airflow).
+# Keep versions equal to requirements.txt; a unit test checks this. Everything else
+# (pydantic, redis, celery, psycopg2, ...) comes with Airflow at Airflow's versions.
+confluent-kafka==2.6.1
+fastavro==1.9.7
+neo4j==5.27.0
+openai==1.57.4
+pinecone-client==5.0.1
+structlog==24.4.0

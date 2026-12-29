@@ -8,21 +8,36 @@ version: "3.9"
 # ============================================================
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.10.3-python3.11
+  image: fraud-immunity-airflow:2.10.3
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.airflow
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
-    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+    # Without a key, Airflow stores Variables and Connections unencrypted (local only)
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-local-dev-secret}
-    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/red_team/dags
     RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
     SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
     KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    NEO4J_URI: bolt://neo4j:7687
+    NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j_local_dev}
+    REDIS_URL: redis://redis:6379/0
+    DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+    PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
   volumes:
-    - ./red_team/dags:/opt/airflow/dags
-    - ./red_team/agents:/opt/airflow/plugins/agents
+    # Writable: scenario_generator saves new scenarios for review
+    - ./red_team:/opt/airflow/project/red_team
+    - ./ml:/opt/airflow/project/ml:ro
+    - ./api:/opt/airflow/project/api:ro
+    - ./ingestion:/opt/airflow/project/ingestion:ro
     - airflow_logs:/opt/airflow/logs
   depends_on:
     postgres:
@@ -237,13 +252,23 @@ services:
     container_name: fil_airflow_scheduler
     command: scheduler
     healthcheck:
-      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--hostname", "$${HOSTNAME}"]
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--local"]
       interval: 30s
-      timeout: 10s
+      timeout: 30s
       retries: 5
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
     restart: unless-stopped
 
   # ----------------------------------------------------------

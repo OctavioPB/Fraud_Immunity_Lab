@@ -454,7 +454,9 @@ ImmunityScore (0–100) =
 - [x] Format the repo with Black and Prettier, and apply the automatic Ruff fixes
 - [x] Fix the 261 remaining Ruff findings by hand. `random` is allowed only in seven named files that make up demo, stub or synthetic data (see `pyproject.toml`)
 - [x] Make `RED_TEAM_ENABLED` and `SYNTHETIC_INJECTION_DRY_RUN` fail safe when Airflow cannot be read, and make the attack DAG use the Airflow dry-run setting
-- [ ] Mount `red_team`, `ml`, `api` and `ingestion` in the Airflow containers, with their dependencies and `DATABASE_URL`. Only `red_team/dags` and `red_team/agents` are mounted, so DAG imports probably fail. *Read, not reproduced*
+- [x] Give the Airflow containers their own image (`infra/Dockerfile.airflow`) with the project code, dependencies and service settings, and repair the scheduler health check. The attack DAG ran end to end, dry and live, with a stand-in for OpenAI
+- [ ] Send the attacker agents' own audit records. They are queued but never flushed, so they are lost when the Airflow task ends (Hard Rule 7). They also ignore the Airflow dry-run setting
+- [ ] Stop paid calls in dry runs: each run makes one generation call and five embedding calls
 
 ### Gate
 - All unit tests pass with no network access, and CI is green
