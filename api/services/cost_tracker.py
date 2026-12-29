@@ -16,11 +16,12 @@ Usage (from attacker agents):
         ...
 """
 
-import os
 import time
 from typing import Any
 
 import structlog
+
+from api.db.connection import get_database_url
 
 log = structlog.get_logger(__name__)
 
@@ -35,10 +36,7 @@ _MODEL_COST_PER_1K: dict[str, dict[str, float]] = {
 _DEFAULT_COST_PER_1K = {"prompt": 0.01, "completion": 0.03}
 
 _BUDGET_WARN_FRACTION: float = 0.80
-_POSTGRES_DSN: str = os.getenv(
-    "DATABASE_URL",
-    "postgresql://airflow:airflow@localhost:5432/airflow",
-)
+_POSTGRES_DSN: str = get_database_url()
 
 
 def estimate_cost_usd(
@@ -63,32 +61,6 @@ class CostTracker:
 
         return psycopg2.connect(_POSTGRES_DSN)
 
-    def _ensure_table(self) -> None:
-        try:
-            conn = self._conn()
-            cur = conn.cursor()
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS llm_cost_log (
-                    id               SERIAL PRIMARY KEY,
-                    tenant_id        VARCHAR(64)  NOT NULL,
-                    model            VARCHAR(64)  NOT NULL,
-                    prompt_tokens    INTEGER      NOT NULL DEFAULT 0,
-                    completion_tokens INTEGER     NOT NULL DEFAULT 0,
-                    cost_usd         REAL         NOT NULL,
-                    dag_run_id       VARCHAR(128),
-                    recorded_at_ms   BIGINT       NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_llm_cost_tenant_time
-                    ON llm_cost_log (tenant_id, recorded_at_ms);
-                """
-            )
-            conn.commit()
-            cur.close()
-            conn.close()
-        except Exception as exc:
-            log.warning("cost_tracker_table_ensure_failed", error=str(exc))
-
     def log_cost(
         self,
         tenant_id: str,
@@ -106,7 +78,6 @@ class CostTracker:
         """
         cost = estimate_cost_usd(model, prompt_tokens, completion_tokens)
         try:
-            self._ensure_table()
             conn = self._conn()
             cur = conn.cursor()
             cur.execute(

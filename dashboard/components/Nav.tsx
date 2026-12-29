@@ -1,13 +1,16 @@
 "use client";
 
 import { logout, getTenantId } from "@/lib/auth";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Route } from "next";
 
 interface NavProps {
   tenantId: string;
 }
+
+// Nothing to subscribe to: the cookie changes only at login and logout, where Nav is not shown
+const subscribeToTenant = () => () => {};
 
 const SECTION_LINKS = [
   { label: "Score", href: "#score" },
@@ -24,13 +27,13 @@ const PAGE_LINKS = [
 
 export default function Nav({ tenantId }: NavProps) {
   const [activeHash, setActiveHash] = useState<string>("#score");
-  const [clientTenantId, setClientTenantId] = useState(tenantId);
+  const clientTenantId = useSyncExternalStore(
+    subscribeToTenant,
+    () => getTenantId() || tenantId,
+    () => tenantId,
+  );
   const pathname = usePathname();
   const router = useRouter();
-
-  useEffect(() => {
-    setClientTenantId(getTenantId() || tenantId);
-  }, [tenantId]);
 
   const isInfoPage = pathname !== "/";
 
@@ -39,7 +42,7 @@ export default function Nav({ tenantId }: NavProps) {
       router.push(href as Route);
     } else if (isInfoPage) {
       // Navigate from info page to dashboard section
-      window.location.href = "/" + href;
+      window.location.assign("/" + href);
     } else {
       setActiveHash(href);
       document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth" });

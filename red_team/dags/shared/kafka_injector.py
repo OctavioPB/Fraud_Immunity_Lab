@@ -91,6 +91,9 @@ def inject_scenario(
     txns_n = _inject_transactions(producer, attack_type, mix["transactions"], account_pool, extra_meta)
     devices_n = _inject_devices(producer, attack_type, mix["devices"], account_pool, extra_meta)
 
+    # produce() only queues; without this, events are lost when the task exits
+    producer.flush()
+
     injected_at_ms = int(time.time() * 1000)
 
     result = InjectionResult(

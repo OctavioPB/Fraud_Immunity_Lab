@@ -19,6 +19,10 @@ TOPICS=(
   "detection_results"
   "alerts"
   "synthetic_audit"
+  # Rejected events, kept for inspection and replay
+  "transactions.dead_letter"
+  "logins.dead_letter"
+  "devices.dead_letter"
 )
 
 for topic in "${TOPICS[@]}"; do

@@ -14,6 +14,7 @@ import pytest
 
 from red_team.agents.base_agent import (
     BaseAgent,
+    BudgetExceededError,
     ScenarioConfig,
     _RateLimiter,
     require_red_team_enabled,
@@ -21,6 +22,16 @@ from red_team.agents.base_agent import (
 from red_team.agents.phishing_agent import PhishingAgent
 from red_team.agents.laundering_agent import LaunderingAgent
 from red_team.agents.account_takeover_agent import AccountTakeoverAgent
+
+
+@pytest.fixture(autouse=True)
+def no_retry_delay(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip real waits, except where the wait itself is under test."""
+    if request.cls is TestRateLimiter:
+        return
+    monkeypatch.setattr("red_team.agents.base_agent.time.sleep", lambda _s: None)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -204,8 +215,28 @@ class TestPhishingAgentGeneration:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
         agent = PhishingAgent(budget_usd=0.0)  # zero budget
 
-        with pytest.raises(RuntimeError, match="Budget cap"):
+        with (
+            mock.patch("openai.OpenAI") as openai_cls,
+            pytest.raises(BudgetExceededError, match="Budget cap"),
+        ):
             agent.generate_scenario()
+        openai_cls.return_value.chat.completions.create.assert_not_called()
+
+    def test_budget_checked_before_each_retry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An invalid first answer uses up the budget, so no second call is made."""
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        agent = PhishingAgent(budget_usd=0.003)  # one mocked call costs 0.00425
+
+        with (
+            mock.patch("openai.OpenAI") as openai_cls,
+            pytest.raises(BudgetExceededError),
+        ):
+            create = openai_cls.return_value.chat.completions.create
+            create.return_value = _mock_openai_response("{}")
+            agent.generate_scenario()
+        assert create.call_count == 1
 
     def test_cost_accumulates_across_calls(
         self, monkeypatch: pytest.MonkeyPatch

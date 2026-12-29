@@ -27,12 +27,20 @@ def _make_inputs(
     attack_types_tested: set | None = None,
 ) -> ScoreInputs:
     return ScoreInputs(
-        attack_type_recalls=detection_recalls or {at: 0.95 for at in _CANONICAL_ATTACK_TYPES},
+        attack_type_recalls=(
+            detection_recalls
+            if detection_recalls is not None
+            else {at: 0.95 for at in _CANONICAL_ATTACK_TYPES}
+        ),
         false_positive_rate=fp_rate,
         total_legitimate_evaluated=500,
         total_profiles=total_profiles,
         fresh_profiles=fresh_profiles,
-        attack_types_tested_30d=attack_types_tested or set(_CANONICAL_ATTACK_TYPES),
+        attack_types_tested_30d=(
+            attack_types_tested
+            if attack_types_tested is not None
+            else set(_CANONICAL_ATTACK_TYPES)
+        ),
         tenant_id="test-tenant",
     )
 

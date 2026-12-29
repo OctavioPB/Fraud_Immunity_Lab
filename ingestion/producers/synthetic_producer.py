@@ -111,7 +111,9 @@ class SyntheticProducer:
         return {
             "transaction_id": str(uuid.uuid4()),
             "account_id": account_id or self._new_account_id(),
-            "amount": amount or round(random.uniform(1.00, 9999.99), 2),
+            "amount": (
+                amount if amount is not None else round(random.uniform(1.00, 9999.99), 2)
+            ),
             "currency": random.choice(_CURRENCIES),
             "merchant_id": str(uuid.uuid4()),
             "timestamp": self._now_ms(),
@@ -270,9 +272,17 @@ class SyntheticProducer:
         )
         return self._stats
 
+    def flush(self) -> None:
+        """Block until queued events are delivered. Call before the process exits."""
+        self._flush()
+
     def _flush(self) -> None:
-        if not self._dry_run:
-            self._producer.flush(timeout=30)
+        if self._dry_run:
+            return
+        undelivered = self._producer.flush(timeout=30)
+        if undelivered:
+            self._stats.errors += undelivered
+            logger.error("synthetic_events_undelivered", count=undelivered)
 
     @property
     def stats(self) -> ProducerStats:

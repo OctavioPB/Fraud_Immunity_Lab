@@ -22,6 +22,7 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Request, status
 
+from api.db.connection import get_database_url
 from api.routers.immunity_score import get_tenant_id
 
 log = structlog.get_logger(__name__)
@@ -29,10 +30,7 @@ log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 _REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-_PG_CONN: str = os.getenv(
-    "POSTGRESQL_CONNECTION",
-    "postgresql://postgres:postgres@localhost:5432/fraud_immunity",
-)
+_PG_CONN: str = get_database_url()
 _SCENARIO_WINDOW_S: int = 30 * 86_400  # 30 days
 
 _CANONICAL_ATTACK_TYPES: list[str] = [

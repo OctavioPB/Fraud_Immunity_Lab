@@ -20,6 +20,7 @@ from typing import Any
 
 import structlog
 
+from api.db.connection import get_database_url
 from api.schemas.tenants import TenantProvisioningStatus
 
 log = structlog.get_logger(__name__)
@@ -30,10 +31,7 @@ _AIRFLOW_USERNAME: str = os.getenv("AIRFLOW_USERNAME", "admin")
 _AIRFLOW_PASSWORD: str = os.getenv("AIRFLOW_PASSWORD", "admin")
 
 # PostgreSQL DSN — falls back gracefully if not set
-_POSTGRES_DSN: str = os.getenv(
-    "DATABASE_URL",
-    "postgresql://airflow:airflow@localhost:5432/airflow",
-)
+_POSTGRES_DSN: str = get_database_url()
 
 
 class TenantProvisioner:
@@ -82,18 +80,6 @@ class TenantProvisioner:
             conn = psycopg2.connect(_POSTGRES_DSN)
             cur = conn.cursor()
 
-            # Ensure tenants table exists
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS tenants (
-                    tenant_id              VARCHAR(64) PRIMARY KEY,
-                    display_name           VARCHAR(128) NOT NULL,
-                    monthly_llm_budget_usd REAL        NOT NULL DEFAULT 100.0,
-                    active                 BOOLEAN     NOT NULL DEFAULT TRUE,
-                    created_at_ms          BIGINT      NOT NULL
-                )
-                """
-            )
             cur.execute(
                 """
                 INSERT INTO tenants

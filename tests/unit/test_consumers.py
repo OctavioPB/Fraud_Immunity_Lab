@@ -71,7 +71,8 @@ def _device_bytes(overrides: dict | None = None) -> bytes:
 
 def _make_consumer(klass):  # type: ignore[no-untyped-def]
     """Instantiate a consumer without starting the Kafka connection."""
-    with mock.patch("confluent_kafka.Consumer"), mock.patch("confluent_kafka.Producer"):
+    base = "ingestion.consumers.base_consumer"
+    with mock.patch(f"{base}.Consumer"), mock.patch(f"{base}.Producer"):
         return klass()
 
 

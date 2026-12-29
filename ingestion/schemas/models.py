@@ -3,10 +3,28 @@ Pydantic event models for internal validation after Avro deserialization.
 These are the canonical in-process representations of each event type.
 """
 
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _to_epoch_ms(value: Any) -> Any:  # noqa: ANN401 — pydantic pre-validator
+    """
+    Convert a datetime to epoch milliseconds; leave anything else untouched.
+
+    fastavro decodes the `timestamp-millis` logical type to a datetime, while
+    the rest of the codebase works with integer epoch milliseconds.
+    """
+    if not isinstance(value, datetime):
+        return value
+    aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+    return (aware - _EPOCH) // timedelta(milliseconds=1)
+
+
+EpochMillis = Annotated[int, BeforeValidator(_to_epoch_ms)]
 
 
 class GeoLocation(BaseModel):
@@ -24,7 +42,7 @@ class TransactionEvent(BaseModel):
     amount: float = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
     merchant_id: str
-    timestamp: int = Field(description="Unix epoch milliseconds")
+    timestamp: EpochMillis = Field(description="Unix epoch milliseconds")
     channel: str
     metadata: dict[str, str] = Field(default_factory=dict)
 
@@ -50,7 +68,7 @@ class LoginEvent(BaseModel):
     ip_address: str
     user_agent: str
     geo: GeoLocation
-    timestamp: int = Field(description="Unix epoch milliseconds")
+    timestamp: EpochMillis = Field(description="Unix epoch milliseconds")
     success: bool
     failure_reason: str | None = None
     metadata: dict[str, str] = Field(default_factory=dict)
@@ -73,7 +91,7 @@ class DeviceEvent(BaseModel):
     os: str
     app_version: str
     event_type: str
-    timestamp: int = Field(description="Unix epoch milliseconds")
+    timestamp: EpochMillis = Field(description="Unix epoch milliseconds")
     metadata: dict[str, str] = Field(default_factory=dict)
 
     @property

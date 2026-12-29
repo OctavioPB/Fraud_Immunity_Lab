@@ -31,6 +31,10 @@ _MAX_RETRIES = 3
 _AGENT_VERSION = "1.0.0"
 
 
+class BudgetExceededError(RuntimeError):
+    """The next LLM call would exceed the spending cap. Never retried."""
+
+
 # ── ScenarioConfig ────────────────────────────────────────────────────────────
 
 class ScenarioConfig(BaseModel):
@@ -104,8 +108,11 @@ class BaseAgent(ABC):
         budget_usd: float | None = None,
     ) -> None:
         self._model = model or os.getenv("OPENAI_AGENT_MODEL", "gpt-4o")
-        self._budget_usd = budget_usd or float(
-            os.getenv("AGENT_BUDGET_USD_PER_SESSION", "5.0")
+        # `is None`, not `or`: a budget of 0.0 is valid and blocks every call
+        self._budget_usd = (
+            budget_usd
+            if budget_usd is not None
+            else float(os.getenv("AGENT_BUDGET_USD_PER_SESSION", "5.0"))
         )
         self._total_cost_usd: float = 0.0
         self._call_count: int = 0
@@ -134,7 +141,7 @@ class BaseAgent(ABC):
 
     def _check_budget(self, projected_additional: float = 0.0) -> None:
         if self._total_cost_usd + projected_additional > self._budget_usd:
-            raise RuntimeError(
+            raise BudgetExceededError(
                 f"Budget cap exceeded: spent ${self._total_cost_usd:.4f} of "
                 f"${self._budget_usd:.2f} limit. "
                 "Increase AGENT_BUDGET_USD_PER_SESSION to continue."
@@ -162,6 +169,9 @@ class BaseAgent(ABC):
             cost: float = 0.0
             validation_passed = False
             pii_detected = False
+
+            # Outside the try: retries also cost money and must respect the cap
+            self._check_budget(projected_additional=0.002)
 
             try:
                 messages = self._build_prompt(**kwargs)

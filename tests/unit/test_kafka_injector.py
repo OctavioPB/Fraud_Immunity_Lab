@@ -113,29 +113,22 @@ class TestSyntheticTagPreservation:
     """Verify Hard Rule #3 compliance: every event must carry synthetic=true."""
 
     def test_synthetic_metadata_in_produced_events(self) -> None:
-        """
-        The SyntheticProducer always adds synthetic=true to metadata.
-        In dry-run mode, we verify by intercepting the build_ calls.
-        """
+        """Every published event carries the synthetic tag (Hard Rule #3)."""
         from ingestion.producers.synthetic_producer import SyntheticProducer
 
-        with mock.patch.object(
-            SyntheticProducer, "produce_transaction", wraps=None
-        ) as mock_tx:
-            mock_tx.return_value = {}
-            with mock.patch.object(
-                SyntheticProducer, "produce_login", wraps=None
-            ) as mock_login:
-                mock_login.return_value = {}
-                with mock.patch.object(
-                    SyntheticProducer, "produce_device", wraps=None
-                ) as mock_device:
-                    mock_device.return_value = {}
-                    inject_scenario("sid-tag", _scenario("phishing"))
+        with mock.patch.object(SyntheticProducer, "_publish") as publish:
+            result = inject_scenario("sid-tag", _scenario("phishing"))
 
-            # Check extra_metadata arg always includes synthetic tag
-            for call in mock_tx.call_args_list:
-                meta = call.kwargs.get("extra_metadata", {})
-                assert meta.get("synthetic") == "true", (
-                    "produce_transaction called without synthetic tag in extra_metadata"
-                )
+        records = [call.args[1] for call in publish.call_args_list]
+        assert len(records) == result.total_events > 0
+        for record in records:
+            assert record["metadata"]["synthetic"] == "true"
+            assert record["metadata"]["origin"] == "red_team"
+
+    def test_flushes_before_returning(self) -> None:
+        """produce() only queues, so events are lost without a flush."""
+        from ingestion.producers.synthetic_producer import SyntheticProducer
+
+        with mock.patch.object(SyntheticProducer, "flush") as flush:
+            inject_scenario("sid-flush", _scenario("phishing"))
+        flush.assert_called_once()

@@ -405,8 +405,9 @@ def _generate_bootstrap_events(tenant_id: str, history_days: int) -> list[dict]:
                 "metadata": {
                     "receiver_account_id": receiver,
                     "segment": "retail_banking",
-                    "origin": "live",
-                    "synthetic": False,
+                    # Generated stand-in history, never real customer data
+                    "origin": "bootstrap",
+                    "synthetic": True,
                 },
             })
 

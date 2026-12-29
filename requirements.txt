@@ -17,6 +17,9 @@ fastavro==1.9.7
 # Vector store
 pinecone-client==5.0.1
 
+# Relational DB
+psycopg2-binary==2.9.10
+
 # Graph DB
 neo4j==5.27.0
 
@@ -31,6 +34,7 @@ redis==5.2.1
 
 # Utilities
 httpx==0.28.1
+requests==2.34.2
 structlog==24.4.0
 python-dotenv==1.0.1
 tenacity==9.0.0

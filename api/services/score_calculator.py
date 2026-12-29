@@ -29,6 +29,7 @@ from typing import Any
 
 import structlog
 
+from api.db.connection import get_database_url
 from api.schemas.immunity_score import (
     AttackTypeCoverage,
     ScoreComponents,
@@ -57,10 +58,7 @@ _CANONICAL_ATTACK_TYPES: list[str] = [
     "friendly_fraud",
 ]
 
-_PG_CONN: str = os.getenv(
-    "POSTGRESQL_CONNECTION",
-    "postgresql://postgres:postgres@localhost:5432/fraud_immunity",
-)
+_PG_CONN: str = get_database_url()
 
 
 @dataclass

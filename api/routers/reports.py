@@ -18,6 +18,7 @@ import structlog
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from api.db.connection import get_database_url
 from api.services.score_calculator import ScoreCalculator
 from api.services.cost_tracker import CostTracker
 from api.services.tenant_provisioner import TenantProvisioner
@@ -62,27 +63,11 @@ async def submit_nps(body: NPSSubmission) -> dict[str, str]:
 
 def _persist_nps(body: NPSSubmission) -> None:
     """Write NPS response to PostgreSQL nps_responses table (best-effort)."""
-    import os
     try:
         import psycopg2  # type: ignore[import]
 
-        dsn = os.getenv("DATABASE_URL", "")
-        if not dsn:
-            return
-        conn = psycopg2.connect(dsn)
+        conn = psycopg2.connect(get_database_url())
         cur = conn.cursor()
-        cur.execute(
-            """
-            CREATE TABLE IF NOT EXISTS nps_responses (
-                id              SERIAL PRIMARY KEY,
-                tenant_id       VARCHAR(64) NOT NULL,
-                score           SMALLINT    NOT NULL,
-                label           VARCHAR(16) NOT NULL,
-                comment         TEXT        NOT NULL DEFAULT '',
-                submitted_at_ms BIGINT      NOT NULL
-            )
-            """
-        )
         cur.execute(
             """
             INSERT INTO nps_responses (tenant_id, score, label, comment, submitted_at_ms)

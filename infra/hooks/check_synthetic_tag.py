@@ -5,12 +5,19 @@ that produces data must include the synthetic tag pattern.
 Hard Rule #3 from CLAUDE.md: synthetic data is ALWAYS tagged.
 """
 
-import ast
+import re
 import sys
 
+# audit.py writes records *about* scenarios, not synthetic events
+EXEMPT_PREFIXES = ("base_", "conftest", "__init__", "audit.py")
 
-REQUIRED_PATTERN = '"synthetic"'
-EXEMPT_PREFIXES = ("base_", "conftest", "__init__")
+# Calls that write data to Kafka or Pinecone. Mentioning the word "synthetic"
+# is not enough to be checked. The tag on real events is also verified in
+# tests/unit/test_kafka_injector.py.
+WRITE_CALLS = (".produce(", ".upsert(")
+
+# Nothing in the checked folders produces real customer data
+TAGGED_FALSE = re.compile(r"""["']synthetic["']\]?\s*[:=]\s*(False|["']false["'])""")
 
 
 def check_file(path: str) -> bool:
@@ -23,11 +30,15 @@ def check_file(path: str) -> bool:
     except OSError:
         return True
 
-    # Only check files that look like they produce events/data
-    if not any(
-        kw in source
-        for kw in ("produce", "inject", "publish", "emit", "synthetic")
-    ):
+    if TAGGED_FALSE.search(source):
+        print(
+            f"[synthetic-tag-check] FAIL: {path}\n"
+            "  Generated data is marked as not synthetic.\n"
+            "  See CLAUDE.md Hard Rule #3."
+        )
+        return False
+
+    if not any(call in source for call in WRITE_CALLS):
         return True
 
     if '"synthetic"' not in source and "'synthetic'" not in source:

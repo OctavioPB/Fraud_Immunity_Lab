@@ -220,3 +220,13 @@ cd dashboard && npm audit --audit-level=high
 # Check for known CVEs in Docker base images
 docker scout cves fraud-immunity-lab-api:latest
 ```
+
+---
+
+## Event Pipeline and Database Migrations
+
+- **Migrations**: SQL files in `api/db/migrations/`, applied in order by `python -m api.db.migrate`. Running it again is safe. Never edit a migration that has been applied; add a new one.
+- **Consumers**: Compose runs `consumer-transactions`, `consumer-logins`, `consumer-devices` and `graph-ingestion`. Start one by hand with `python -m ingestion.run transactions|logins|devices|graph`.
+- **Dead-letter messages** store the original bytes in `raw_b64`. Decode that field to replay an event.
+- **`LIVE_DETECTION_ENABLED`** is `false` by default. When it is `true`, every transaction makes a paid OpenAI call.
+- **Amounts** are whole currency units (125.50 means $125.50), not cents.

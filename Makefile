@@ -1,4 +1,4 @@
-.PHONY: up down seed test lint format format-check install pre-commit help
+.PHONY: up down seed migrate test lint format format-check install pre-commit help
 
 # ============================================================
 # Sovereign Fraud Immunity Lab — Makefile
@@ -30,6 +30,10 @@ down-v:
 seed:
 	docker compose --profile seed run --rm seed
 	@echo "Seed complete."
+
+## migrate: Apply pending database migrations
+migrate:
+	docker compose run --rm migrate
 
 ## logs: Tail logs from all services
 logs:
