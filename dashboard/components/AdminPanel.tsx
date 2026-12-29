@@ -472,7 +472,8 @@ export default function AdminPanel() {
           description="Populate all backing stores with realistic synthetic data so the dashboard renders a live, meaningful state."
           detail={
             "· Redis — recall metrics for 10 attack types, FP rate 3%, scenario diversity\n" +
-            "· Neo4j — 20 Account nodes, 30 SENT_TO edges, 3 FraudRing clusters\n" +
+            "· Neo4j — 20 Account nodes, 30 SENT_TO edges, 5 FraudRing clusters\n" +
+            "· Live feed — 3 alerts labelled Demo, one per high-risk ring\n" +
             "· PostgreSQL — 30-day Immunity Score history trend"
           }
           buttonLabel="Generate demo data"

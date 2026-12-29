@@ -13,6 +13,7 @@ intended for production use; gate them with RED_TEAM_ENABLED or a separate flag
 in production deployments.
 """
 
+import json
 import os
 import random
 import time
@@ -177,6 +178,46 @@ def _seed_redis(tenant_id: str) -> list[str]:
     return steps
 
 
+def _seed_alerts(tenant_id: str, rings: list[dict[str, Any]]) -> list[str]:
+    """
+    Add a demo alert for each ring that is risky enough to raise a real one.
+
+    They carry `synthetic` (Hard Rule #3) and also `demo`, because `synthetic`
+    alone would present them as red-team results.
+    """
+    try:
+        from ingestion.consumers.alert_consumer import FraudRingAlert, to_feed_event
+        from ml.graph.community_detection import _ALERT_THRESHOLD
+
+        r = _redis_client()
+        key = f"alerts:{tenant_id}"
+
+        # Replace earlier demo alerts, so repeated seeding cannot crowd out real ones
+        old = [
+            entry_id
+            for entry_id, fields in r.xrange(key)
+            if json.loads(fields["data"]).get("demo")
+        ]
+        if old:
+            r.xdel(key, *old)
+
+        high_risk = [ring for ring in rings if ring["risk_score"] >= _ALERT_THRESHOLD]
+        for ring in sorted(high_risk, key=lambda ring: ring["detected_at"]):
+            alert = FraudRingAlert(
+                ring_id=ring["ring_id"],
+                tenant_id=tenant_id,
+                risk_score=ring["risk_score"],
+                member_count=len(ring["members"]),
+                synthetic=True,
+                detected_at_ms=ring["detected_at"],
+            )
+            r.xadd(key, {"data": json.dumps({**to_feed_event(alert), "demo": True})})
+        return [f"Redis: added {len(high_risk)} demo alerts to the live feed"]
+    except Exception as exc:
+        log.warning("admin_seed_alerts_skipped", error=str(exc))
+        return [f"Redis: demo alerts skipped — {exc}"]
+
+
 def _seed_neo4j(tenant_id: str) -> list[str]:
     steps: list[str] = []
     try:
@@ -227,7 +268,7 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
         )
         steps.append(f"Neo4j: created {len(txn_pairs)} SENT_TO transaction edges")
 
-        # 3 FraudRing clusters
+        # FraudRing clusters: three above the alert threshold, two below
         rings = [
             {
                 "ring_id": f"ring-{uuid.uuid4()}",
@@ -247,8 +288,26 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
                 "signals": ["shared_ip"],
                 "members": accounts[8:13],
             },
+            {
+                "ring_id": f"ring-{uuid.uuid4()}",
+                "risk_score": 0.95,
+                "signals": [
+                    "unidirectional_flow",
+                    "shared_ip",
+                    "shared_device",
+                    "synthetic_injection",
+                ],
+                "members": accounts[13:17],
+            },
+            {
+                "ring_id": f"ring-{uuid.uuid4()}",
+                "risk_score": 0.88,
+                "signals": ["unidirectional_flow", "shared_ip", "synthetic_injection"],
+                "members": accounts[17:20],
+            },
         ]
         for ring in rings:
+            ring["detected_at"] = now_ms - random.randint(0, 86_400_000)
             GraphDB.run_query(
                 driver,
                 """
@@ -267,12 +326,13 @@ def _seed_neo4j(tenant_id: str) -> list[str]:
                     "risk_score": ring["risk_score"],
                     "signals": ring["signals"],
                     "tenant_id": tenant_id,
-                    "now_ms": now_ms - random.randint(0, 86_400_000),
+                    "now_ms": ring["detected_at"],
                     "members": ring["members"],
                 },
             )
         steps.append(f"Neo4j: created {len(rings)} FraudRing nodes with INCLUDES edges")
         driver.close()
+        steps.extend(_seed_alerts(tenant_id, rings))
     except Exception as exc:
         log.warning("admin_seed_neo4j_skipped", error=str(exc))
         steps.append(f"Neo4j: skipped (unavailable) — {exc}")

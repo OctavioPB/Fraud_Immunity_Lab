@@ -93,6 +93,8 @@ export interface AlertEvent {
   /** Null for alerts about a group, such as a fraud ring */
   account_token: string | null;
   member_count?: number;
+  /** Created by "Seed Demo Data", not by a detection */
+  demo?: boolean;
   detected_at_ms: number;
   synthetic: boolean;
   tenant_id: string;

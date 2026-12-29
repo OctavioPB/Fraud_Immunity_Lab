@@ -80,6 +80,14 @@ function ConnectionBadge({ status }: { status: FeedStatus }) {
   );
 }
 
+/** Time only for today; the feed also keeps older alerts, which need a date. */
+function formatTime(ms: number): string {
+  const date = new Date(ms);
+  const time = date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
+}
+
 async function fetchTicket(): Promise<string> {
   const res = await fetch("/api/alerts/ticket", { method: "POST" });
   if (!res.ok) throw new Error(`Ticket request failed: ${res.status}`);
@@ -387,8 +395,8 @@ export default function AlertFeed() {
                     {alert.account_token ?? `${alert.member_count ?? 0} accounts`}
                   </span>
 
-                  {/* Synthetic tag */}
-                  {alert.synthetic && (
+                  {/* Demo alerts are synthetic too; "Demo" is the more precise label */}
+                  {(alert.demo || alert.synthetic) && (
                     <span
                       style={{
                         fontFamily: "var(--fb)",
@@ -396,14 +404,14 @@ export default function AlertFeed() {
                         fontWeight: 700,
                         letterSpacing: "1.5px",
                         textTransform: "uppercase",
-                        color: "var(--primary)",
-                        backgroundColor: "var(--primary-10)",
+                        color: alert.demo ? "#7A3800" : "var(--primary)",
+                        backgroundColor: alert.demo ? "#FEF0E6" : "var(--primary-10)",
                         borderRadius: 4,
                         padding: "2px 6px",
                         flexShrink: 0,
                       }}
                     >
-                      Synthetic
+                      {alert.demo ? "Demo · Synthetic" : "Synthetic"}
                     </span>
                   )}
 
@@ -418,11 +426,7 @@ export default function AlertFeed() {
                       minWidth: 60,
                     }}
                   >
-                    {new Date(alert.detected_at_ms).toLocaleTimeString("en-US", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                      second: "2-digit",
-                    })}
+                    {formatTime(alert.detected_at_ms)}
                   </span>
                 </div>
               );
