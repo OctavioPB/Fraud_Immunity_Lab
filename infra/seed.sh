@@ -23,6 +23,7 @@ TOPICS=(
   "transactions.dead_letter"
   "logins.dead_letter"
   "devices.dead_letter"
+  "alerts.dead_letter"
 )
 
 for topic in "${TOPICS[@]}"; do

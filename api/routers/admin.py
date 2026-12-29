@@ -85,6 +85,7 @@ def _reset_redis(tenant_id: str) -> list[str]:
         f"fp_total_evaluated:{tenant_id}",
         f"stale_profile_count:{tenant_id}",
         f"scenarios_tested_30d:{tenant_id}",
+        f"alerts:{tenant_id}",
         f"detection_recall:{tenant_id}:*",
         f"last_scenario_run:{tenant_id}:*",
         f"scenario_count_30d:{tenant_id}:*",

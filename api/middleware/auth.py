@@ -36,6 +36,9 @@ log = structlog.get_logger(__name__)
 _JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256")
 _SECRET_KEY: str = os.getenv("API_SECRET_KEY", "dev-only-secret-change-in-production")
 
+# A ticket travels in a URL, which may be logged, so it opens the feed and nothing else
+ALERT_STREAM_SCOPE = "alerts:stream"
+
 _EXEMPT_PATHS: frozenset[str] = frozenset(
     {
         "/health",
@@ -135,6 +138,12 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 status_code=401,
                 content={"detail": "Invalid or expired token."},
+            )
+
+        if ALERT_STREAM_SCOPE in payload.get("scopes", []):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "An alert feed ticket cannot be used here."},
             )
 
         request.state.token_payload = payload

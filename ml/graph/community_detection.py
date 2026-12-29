@@ -281,6 +281,7 @@ class CommunityDetector:
     def _publish_alert(self, ring: FraudRing) -> None:
         alert_event = {
             "alert_type": "fraud_ring_detected",
+            "tenant_id": ring.tenant_id,
             "ring_id": ring.ring_id,
             "risk_score": ring.risk_score,
             "member_count": ring.member_count,

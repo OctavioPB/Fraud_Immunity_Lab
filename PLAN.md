@@ -486,8 +486,9 @@ ImmunityScore (0–100) =
 - [x] Count distinct accounts, not rows, in `cluster_signals.cypher`
 - [ ] Label profiles built from generated history as synthetic. Onboarding and the profile refresh store them as `legitimate` with no tag
 - [x] **D18** Fix the fraud-rings query. The API returns 503 when Neo4j fails, and the dashboard says the data is unavailable. Sample rings are gone
-- [ ] Remove the invented alerts that the live alert feed shows when Redis is unavailable (`_stream_demo` in `alerts.py`), or label them as demo data
-- [ ] Send one alert per high-risk ring. `detect()` and the DAG's `publish_high_risk_alerts` task both publish it
+- [x] Replace the invented alerts in the live feed with real ones. `consumer-alerts` copies the Kafka `alerts` topic to Redis, one stream per tenant. The WebSocket now needs a 60-second ticket; before, anyone could read any tenant's feed
+- [ ] Add flagged transactions to the live feed. `detection_results` events carry no tenant and no synthetic tag, so they cannot be shown safely yet (needs D16)
+- [x] Send one alert per high-risk ring. Only `detect()` publishes it now
 - [ ] Review the one-way flow signal: ordinary groups of accounts that rarely pay each other back can also be flagged as rings
 - [ ] Rename the "precision" metric, which measures the share of synthetic rings. Report recall on injected rings
 - [ ] Replace Louvain with Leiden, weighted by amount (R11)

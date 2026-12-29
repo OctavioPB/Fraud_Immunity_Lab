@@ -90,7 +90,9 @@ export interface AlertEvent {
   attack_type: string;
   severity: "high" | "medium" | "low";
   risk_score: number;
-  account_token: string;
+  /** Null for alerts about a group, such as a fraud ring */
+  account_token: string | null;
+  member_count?: number;
   detected_at_ms: number;
   synthetic: boolean;
   tenant_id: string;
@@ -140,10 +142,10 @@ export async function fetchFraudRings(
 
 // ── WebSocket URL ──────────────────────────────────────────────────────────────
 
-export function alertsWsUrl(tenantId: string): string {
+export function alertsWsUrl(ticket: string): string {
   const apiUrl = CLIENT_BASE;
   const wsBase = apiUrl.replace(/^http/, "ws");
-  return `${wsBase}/ws/alerts?tenant_id=${encodeURIComponent(tenantId)}`;
+  return `${wsBase}/ws/alerts?ticket=${encodeURIComponent(ticket)}`;
 }
 
 // ── Health ─────────────────────────────────────────────────────────────────────

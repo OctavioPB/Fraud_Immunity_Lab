@@ -7,6 +7,8 @@ Needs Kafka, Schema Registry, Neo4j and PostgreSQL, seeded and migrated:
 """
 
 import os
+import subprocess
+import sys
 import time
 import uuid
 
@@ -277,6 +279,90 @@ def test_ring_is_detected_and_returned_by_the_api() -> None:
     assert ring["signals"] == ["unidirectional_flow", "synthetic_injection"]
     assert ring["detected_at_ms"] >= now_ms
     assert rings(other_tenant) == []
+
+
+def test_high_risk_ring_reaches_the_live_alert_feed() -> None:
+    import redis
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.middleware.auth import JWTAuthMiddleware, create_access_token
+    from api.routers.alerts import router
+    from ml.embeddings.pii_tokenizer import PIITokenizer
+    from ml.graph.community_detection import CommunityDetector
+    from ml.graph.graph_ingestion import GraphIngestionConsumer
+    from ml.graph.schema import GraphDB
+
+    run = uuid.uuid4().hex[:8]
+    tenant = f"it-{run}"
+    now_ms = int(time.time() * 1000)
+    metadata = {"synthetic": "true", "origin": "red_team"}
+    chain = [f"mule-{run}-{i}" for i in range(4)]
+
+    app = FastAPI()
+    app.add_middleware(JWTAuthMiddleware)
+    app.include_router(router)
+    client = TestClient(app)
+    login = create_access_token(subject="test", tenant_id=tenant)
+    ticket = client.post(
+        "/ws/ticket", headers={"Authorization": f"Bearer {login}"}
+    ).json()["ticket"]
+
+    store = redis.from_url(os.environ["REDIS_URL"])
+    forwarder = subprocess.Popen([sys.executable, "-m", "ingestion.run", "alerts"])
+    driver = GraphDB.get_driver()
+    try:
+        with client.websocket_connect(f"/ws/alerts?ticket={ticket}") as feed:
+            assert feed.receive_json() == {"type": "ready"}
+
+            consumer = GraphIngestionConsumer(
+                driver=driver,
+                tokenizer=PIITokenizer(secret=b"integration-test"),
+                tenant_id=tenant,
+            )
+            for i, (sender, receiver) in enumerate(zip(chain, chain[1:], strict=False)):
+                assert consumer.write_transaction(
+                    {
+                        "transaction_id": f"tx-{run}-{i}",
+                        "account_id": sender,
+                        "amount": 100.0,
+                        "currency": "USD",
+                        "merchant_id": "none",
+                        "timestamp": now_ms,
+                        "channel": "wire",
+                        "metadata": {**metadata, "receiver_account_id": receiver},
+                    }
+                )
+            # Three shared IP addresses raise the score above the alert threshold
+            for ip in range(3):
+                for account in chain:
+                    assert consumer.write_login(
+                        {
+                            "session_id": f"{account}-{ip}",
+                            "account_id": account,
+                            "ip_address": f"ip-{run}-{ip}",
+                            "timestamp": now_ms,
+                            "metadata": metadata,
+                        }
+                    )
+            CommunityDetector(driver=driver).detect(window_days=1)
+
+            deadline = time.time() + 30
+            while not store.xlen(f"alerts:{tenant}"):
+                assert time.time() < deadline, "the alert never reached Redis"
+                time.sleep(0.2)
+            alert = feed.receive_json()
+    finally:
+        forwarder.terminate()
+        forwarder.wait(timeout=10)
+        driver.close()
+
+    assert alert["tenant_id"] == tenant
+    assert alert["attack_type"] == "fraud_ring"
+    assert alert["severity"] == "high"
+    assert alert["synthetic"] is True
+    assert alert["member_count"] == 4
+    assert store.xlen(f"alerts:{tenant}") == 1
 
 
 def test_score_history_can_be_written_and_read() -> None:

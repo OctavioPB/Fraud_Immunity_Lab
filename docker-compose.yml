@@ -276,6 +276,12 @@ services:
     container_name: fil_consumer_devices
     command: python -m ingestion.run devices
 
+  # Copies high-risk alerts to Redis for the dashboard feed
+  consumer-alerts:
+    <<: *worker-common
+    container_name: fil_consumer_alerts
+    command: python -m ingestion.run alerts
+
   graph-ingestion:
     <<: *worker-common
     container_name: fil_graph_ingestion

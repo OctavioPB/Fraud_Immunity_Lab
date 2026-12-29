@@ -12,7 +12,7 @@ Tasks:
       ↓
   persist_fraud_rings      ← write FraudRing nodes to Neo4j
       ↓
-  publish_high_risk_alerts ← publish rings with risk_score > threshold to alerts topic
+  summarize_high_risk_alerts ← report the alerts raised during detection
       ↓
   report_detection_summary ← log coverage metrics + Hard Rule #6 recall check
 
@@ -26,7 +26,6 @@ Tags: ["ml", "red_team"] — bridges both domains.
 Hard Rules enforced: #3 (synthetic flag), #6 (detection recall gate)
 """
 
-import json
 import os
 from typing import Any
 
@@ -193,70 +192,24 @@ def community_detection_dag() -> None:
             "target_precision": _MIN_PRECISION_TARGET,
         }
 
-    @task(task_id="publish_high_risk_alerts")
-    def publish_high_risk_alerts(detection_summary: dict[str, Any]) -> dict[str, Any]:
+    @task(task_id="summarize_high_risk_alerts")
+    def summarize_high_risk_alerts(detection_summary: dict[str, Any]) -> dict[str, Any]:
         """
-        Publish alerts for rings with risk_score > FRAUD_RING_ALERT_THRESHOLD.
+        Report which rings raised an alert.
 
-        Sprint 6: publishes to `alerts` Kafka topic.
-        Sprint 9+: also integrates with PagerDuty/Slack via Airflow Connection.
-
-        Returns:
-            {alerts_published, high_risk_ring_ids}
+        CommunityDetector.detect() already published them to the `alerts` topic.
+        Publishing here as well would show every ring twice in the dashboard.
         """
-        import structlog
-
         from ml.graph.community_detection import _ALERT_THRESHOLD
 
-        log = structlog.get_logger(__name__)
-
-        high_risk = [
-            r
-            for r in detection_summary.get("fraud_rings", [])
-            if float(r.get("risk_score", 0.0)) >= _ALERT_THRESHOLD
-        ]
-
-        if not high_risk:
-            log.info("no_high_risk_rings", threshold=_ALERT_THRESHOLD)
-            return {"alerts_published": 0, "high_risk_ring_ids": []}
-
-        published = 0
-        ring_ids: list[str] = []
-
-        try:
-            from confluent_kafka import Producer  # type: ignore[import]
-
-            kafka_bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-            topic = os.getenv("KAFKA_TOPIC_ALERTS", "alerts")
-            producer = Producer({"bootstrap.servers": kafka_bootstrap})
-
-            for ring in high_risk:
-                alert_payload = {
-                    "alert_type": "fraud_ring_detected",
-                    "source": "community_detection_dag",
-                    **ring,
-                }
-                producer.produce(
-                    topic=topic,
-                    key=ring.get("ring_id", "unknown"),
-                    value=json.dumps(alert_payload).encode(),
-                )
-                ring_ids.append(ring.get("ring_id", "unknown"))
-                published += 1
-
-            producer.flush(timeout=10)
-            log.warning(
-                "high_risk_rings_alerted",
-                count=published,
-                ring_ids=ring_ids,
-            )
-
-        except ImportError:
-            log.error("confluent_kafka_not_installed_for_alerts")
-        except Exception as exc:
-            log.error("alert_publish_error", error=str(exc))
-
-        return {"alerts_published": published, "high_risk_ring_ids": ring_ids}
+        return {
+            "alerts_published": detection_summary.get("alerts_published", 0),
+            "high_risk_ring_ids": [
+                r["ring_id"]
+                for r in detection_summary.get("fraud_rings", [])
+                if float(r.get("risk_score") or 0.0) >= _ALERT_THRESHOLD
+            ],
+        }
 
     @task(task_id="report_detection_summary")
     def report_detection_summary(
@@ -299,7 +252,7 @@ def community_detection_dag() -> None:
     # ── Task wiring ────────────────────────────────────────────────────────────
     detection = run_louvain_detection()
     coverage = evaluate_synthetic_coverage(detection)
-    alerts = publish_high_risk_alerts(detection)
+    alerts = summarize_high_risk_alerts(detection)
     report_detection_summary(detection, coverage, alerts)
 
 

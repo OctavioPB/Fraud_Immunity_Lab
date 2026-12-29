@@ -87,7 +87,7 @@ export default async function DashboardPage() {
         <FraudRingVisualizer rings={rings} available={ringsData !== null} />
 
         {/* 6. Real-time alert feed */}
-        <AlertFeed tenantId={tenantId} />
+        <AlertFeed />
 
         {/* 7. Red-team DAG status */}
         <RedTeamStatus />

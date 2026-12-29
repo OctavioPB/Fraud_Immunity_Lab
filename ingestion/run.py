@@ -2,7 +2,7 @@
 Entry point for the long-running Kafka consumers.
 
 Usage:
-    python -m ingestion.run transactions | logins | devices | graph
+    python -m ingestion.run transactions | logins | devices | graph | alerts
 
 Each consumer runs in its own process (one docker-compose service each).
 SIGTERM is handled like Ctrl+C, so `docker compose stop` closes cleanly.
@@ -42,11 +42,18 @@ def _run_graph() -> None:
     GraphIngestionConsumer().run()
 
 
+def _run_alerts() -> None:
+    from ingestion.consumers.alert_consumer import AlertConsumer
+
+    AlertConsumer().run()
+
+
 CONSUMERS: dict[str, Callable[[], None]] = {
     "transactions": _run_transactions,
     "logins": _run_logins,
     "devices": _run_devices,
     "graph": _run_graph,
+    "alerts": _run_alerts,
 }
 
 

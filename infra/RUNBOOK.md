@@ -230,4 +230,5 @@ docker scout cves fraud-immunity-lab-api:latest
 - **Dead-letter messages** store the original bytes in `raw_b64`. Decode that field to replay an event.
 - **`LIVE_DETECTION_ENABLED`** is `false` by default. When it is `true`, every transaction makes a paid OpenAI call.
 - **Amounts** are whole currency units (125.50 means $125.50), not cents.
+- **Alert feed**: `consumer-alerts` copies the Kafka `alerts` topic to one Redis stream per tenant (`alerts:{tenant_id}`, last 50). If the dashboard shows the feed as unavailable, check Redis. If it stays empty after a high-risk ring, check `consumer-alerts` and the `alerts.dead_letter` topic.
 - **Neo4j constraints** are defined in `ml/graph/queries/constraints.cypher`. IDs are unique within a tenant. For a database created before 2026-12-29, run `make seed` once to replace the old global constraints; data is kept.
