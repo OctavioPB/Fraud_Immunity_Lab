@@ -131,7 +131,10 @@ def model_retraining_trigger() -> None:
                 current_recall=current_recall,
                 threshold=threshold,
                 shortfall=shortfall,
-                hard_rule="Rule #6: detection must meet threshold before new scenarios deploy",
+                hard_rule=(
+                    "Rule #6: detection must meet threshold before new "
+                    "scenarios deploy"
+                ),
             )
         else:
             log.info(
@@ -165,7 +168,10 @@ def model_retraining_trigger() -> None:
             )
             return {
                 "triggered": False,
-                "reason": f"recall {evaluation['current_recall']:.4f} >= threshold {evaluation['threshold']}",
+                "reason": (
+                    f"recall {evaluation['current_recall']:.4f} >= threshold "
+                    f"{evaluation['threshold']}"
+                ),
             }
 
         # Sprint 4 stub — log the trigger intent

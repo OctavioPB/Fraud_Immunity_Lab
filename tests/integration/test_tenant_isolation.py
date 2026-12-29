@@ -54,7 +54,7 @@ def _pinecone_namespace(tenant_id: str) -> str:
 
 @pytest.mark.integration
 class TestPineconeNamespaceIsolation:
-    """Vectors upserted to tenant A's namespace must not be visible from tenant B's namespace."""
+    """Vectors in tenant A's namespace must not be visible from tenant B's."""
 
     @pytest.fixture(autouse=True)
     def setup_pinecone(self):
@@ -145,9 +145,10 @@ class TestPineconeNamespaceIsolation:
             namespace=self.ns_b,
         )
         match_ids = [m["id"] for m in result.get("matches", [])]
-        assert (
-            self.vec_id_a not in match_ids
-        ), f"DATA BLEED: query in namespace '{self.ns_b}' returned tenant A vector '{self.vec_id_a}'"
+        assert self.vec_id_a not in match_ids, (
+            f"DATA BLEED: query in namespace '{self.ns_b}' "
+            f"returned tenant A vector '{self.vec_id_a}'"
+        )
 
 
 # ── Neo4j isolation tests ───────────────────────────────────────────────────────
@@ -256,7 +257,8 @@ class TestCostTrackerTenantIsolation:
         cur.execute(
             """
             INSERT INTO llm_cost_log
-                (tenant_id, model, prompt_tokens, completion_tokens, cost_usd, dag_run_id, recorded_at_ms)
+                (tenant_id, model, prompt_tokens, completion_tokens, cost_usd,
+                dag_run_id, recorded_at_ms)
             VALUES (%s, %s, %s, %s, %s, %s, %s)
             """,
             (
@@ -298,9 +300,10 @@ class TestCostTrackerTenantIsolation:
         self._insert_cost(TENANT_A, 100.0)
 
         spend_b = self._get_spend(TENANT_B)
-        assert (
-            spend_b == 0.0
-        ), f"DATA BLEED: globex spend query returned {spend_b} (should be 0, acme data leaking)"
+        assert spend_b == 0.0, (
+            f"DATA BLEED: globex spend query returned {spend_b} "
+            "(should be 0, acme data leaking)"
+        )
 
 
 # ── Tenant Provisioner isolation ────────────────────────────────────────────────

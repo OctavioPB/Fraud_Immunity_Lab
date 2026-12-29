@@ -169,7 +169,9 @@ class SyntheticProducer:
             "account_id": account_id or self._new_account_id(),
             "fingerprint": fingerprint,
             "os": random.choice(_OS_LIST),
-            "app_version": f"{random.randint(1,5)}.{random.randint(0,9)}.{random.randint(0,9)}",
+            "app_version": (
+                f"{random.randint(1,5)}.{random.randint(0,9)}.{random.randint(0,9)}"
+            ),
             "event_type": event_type or random.choice(_DEVICE_EVENT_TYPES),
             "timestamp": self._now_ms(),
             "metadata": metadata,
@@ -178,7 +180,7 @@ class SyntheticProducer:
     # ── Publishing ────────────────────────────────────────────────────────────
 
     def _publish(
-        self, topic: str, record: dict[str, Any], schema: Any, schema_id: int
+        self, topic: str, record: dict[str, Any], schema: dict[str, Any], schema_id: int
     ) -> None:
         if self._dry_run:
             logger.info(
@@ -251,7 +253,7 @@ class SyntheticProducer:
         count: int = 1000,
         account_pool: list[str] | None = None,
     ) -> ProducerStats:
-        """Produce `count` synthetic transactions. Uses a shared account pool if provided."""
+        """Produce `count` synthetic transactions, reusing an account pool if given."""
         accounts = account_pool or [
             self._new_account_id() for _ in range(max(1, count // 10))
         ]

@@ -10,8 +10,10 @@ Computes the composite Immunity Score per tenant by pulling data from:
 
 Score formula (0–100):
   0.40 × DetectionCoverage   — fraction of canonical attack types with recall ≥ 0.90
-  0.30 × FalsePositiveHealth — 1 - false_positive_rate (from detection_results topic agg)
-  0.20 × ModelFreshness      — fraction of profiles updated within PROFILE_STALENESS_DAYS
+  0.30 × FalsePositiveHealth — 1 - false_positive_rate (from detection_results topic
+         agg)
+  0.20 × ModelFreshness      — fraction of profiles updated within
+         PROFILE_STALENESS_DAYS
   0.10 × ScenarioDiversity   — fraction of canonical attack types tested in last 30 days
 
 Results are cached in Redis with a 5-minute TTL.
@@ -25,7 +27,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -34,6 +36,11 @@ from api.schemas.immunity_score import (
     AttackTypeCoverage,
     ScoreComponents,
 )
+
+if TYPE_CHECKING:
+    from neo4j import Driver
+    from pinecone import Index
+    from redis import Redis
 
 log = structlog.get_logger(__name__)
 
@@ -97,9 +104,9 @@ class ScoreCalculator:
 
     def __init__(
         self,
-        redis_client: Any | None = None,
+        redis_client: "Redis | None" = None,
         pinecone_api_key: str | None = None,
-        neo4j_driver: Any | None = None,
+        neo4j_driver: "Driver | None" = None,
         pg_conn_string: str | None = None,
     ) -> None:
         self._redis = redis_client
@@ -110,20 +117,22 @@ class ScoreCalculator:
 
     # ── Redis (lazy) ───────────────────────────────────────────────────────────
 
-    def _get_redis(self) -> Any:
+    def _get_redis(self) -> "Redis":
         if self._redis is not None:
             return self._redis
         try:
             import redis as redis_lib  # type: ignore[import]
 
             self._redis = redis_lib.from_url(_REDIS_URL, decode_responses=True)
-        except ImportError:
-            raise RuntimeError("redis package not installed. Run: pip install redis")
+        except ImportError as exc:
+            raise RuntimeError(
+                "redis package not installed. Run: pip install redis"
+            ) from exc
         return self._redis
 
     # ── Pinecone (lazy) ────────────────────────────────────────────────────────
 
-    def _get_clean_index(self) -> Any:
+    def _get_clean_index(self) -> "Index":
         if self._pinecone_index_clean is not None:
             return self._pinecone_index_clean
         try:
@@ -133,8 +142,8 @@ class ScoreCalculator:
             self._pinecone_index_clean = pc.Index(
                 os.getenv("PINECONE_INDEX_CLEAN", "clean-profiles")
             )
-        except ImportError:
-            raise RuntimeError("pinecone-client not installed.")
+        except ImportError as exc:
+            raise RuntimeError("pinecone-client not installed.") from exc
         return self._pinecone_index_clean
 
     # ── Data collection ────────────────────────────────────────────────────────
@@ -244,7 +253,8 @@ class ScoreCalculator:
         Compute the four sub-components from raw inputs.
 
         DetectionCoverage:
-            Fraction of canonical attack types with recall ≥ 0.90 (Hard Rule #6 threshold).
+            Fraction of canonical attack types with recall ≥ 0.90 (Hard Rule #6
+            threshold).
 
         FalsePositiveHealth:
             1 - false_positive_rate, clamped to [0, 1].
@@ -407,7 +417,6 @@ class ScoreCalculator:
         tested = self._fetch_scenario_diversity(tenant_id)
         recall_threshold = float(os.getenv("DETECTION_RECALL_THRESHOLD", "0.90"))
 
-        now_ms = int(time.time() * 1000)
         coverage_list: list[AttackTypeCoverage] = []
 
         try:
@@ -427,8 +436,13 @@ class ScoreCalculator:
                     last_tested_ms = int(ts_val) if ts_val else None
                     count_val = r.get(f"scenario_count_30d:{tenant_id}:{attack_type}")
                     scenario_count = int(count_val) if count_val else 1
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.warning(
+                        "scenario_coverage_read_failed",
+                        tenant_id=tenant_id,
+                        attack_type=attack_type,
+                        error=str(exc),
+                    )
 
             hard_rule_passed: bool | None = None
             if recall is not None and is_tested:

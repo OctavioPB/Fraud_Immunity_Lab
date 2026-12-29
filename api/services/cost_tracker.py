@@ -17,11 +17,14 @@ Usage (from attacker agents):
 """
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING
 
 import structlog
 
 from api.db.connection import get_database_url
+
+if TYPE_CHECKING:
+    from psycopg2.extensions import connection
 
 log = structlog.get_logger(__name__)
 
@@ -56,7 +59,7 @@ def estimate_cost_usd(
 class CostTracker:
     """Logs and queries per-tenant LLM spend against PostgreSQL."""
 
-    def _conn(self) -> Any:
+    def _conn(self) -> "connection":
         import psycopg2  # type: ignore[import]
 
         return psycopg2.connect(_POSTGRES_DSN)
@@ -125,14 +128,18 @@ class CostTracker:
 
             LLM_COST_USD_TOTAL.labels(tenant_id=tenant_id, model=model).inc(cost)
             LLM_TOKENS_TOTAL.labels(
-                tenant_id=tenant_id, model=model, token_type="prompt"
+                tenant_id=tenant_id,
+                model=model,
+                token_type="prompt",  # noqa: S106 - metric label
             ).inc(prompt_tokens)
             LLM_TOKENS_TOTAL.labels(
-                tenant_id=tenant_id, model=model, token_type="completion"
+                tenant_id=tenant_id,
+                model=model,
+                token_type="completion",  # noqa: S106 - metric label
             ).inc(completion_tokens)
             LLM_CALLS_TOTAL.labels(tenant_id=tenant_id, model=model).inc()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("metrics_update_failed", error=str(exc))
 
         return cost
 

@@ -80,7 +80,8 @@ def profile_refresh_dag() -> None:
         """
         Identify accounts that need profile refresh:
           - Stale profiles (last_updated > PROFILE_STALENESS_DAYS ago).
-          - High-activity accounts (> PROFILE_HIGH_ACTIVITY_TX_THRESHOLD new transactions).
+          - High-activity accounts (> PROFILE_HIGH_ACTIVITY_TX_THRESHOLD new
+            transactions).
 
         Sprint 5: uses stub account list from env/config.
         Sprint 6: queries Neo4j for transaction counts per account.

@@ -19,9 +19,12 @@ Usage:
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
@@ -73,7 +76,7 @@ class GraphDB:
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
-    ) -> Any:
+    ) -> "Driver":
         """
         Create and return a Neo4j driver instance.
 
@@ -87,8 +90,10 @@ class GraphDB:
         """
         try:
             from neo4j import GraphDatabase  # type: ignore[import]
-        except ImportError:
-            raise RuntimeError("neo4j driver not installed. Run: pip install neo4j")
+        except ImportError as exc:
+            raise RuntimeError(
+                "neo4j driver not installed. Run: pip install neo4j"
+            ) from exc
 
         driver = GraphDatabase.driver(
             uri or _NEO4J_URI,
@@ -97,7 +102,7 @@ class GraphDB:
         return driver
 
     @classmethod
-    def apply_constraints(cls, driver: Any, database: str | None = None) -> None:
+    def apply_constraints(cls, driver: "Driver", database: str | None = None) -> None:
         """
         Apply all constraints and indexes from queries/constraints.cypher.
 
@@ -125,7 +130,7 @@ class GraphDB:
         )
 
     @classmethod
-    def verify_connectivity(cls, driver: Any) -> bool:
+    def verify_connectivity(cls, driver: "Driver") -> bool:
         """
         Verify Neo4j connectivity by running a trivial query.
 
@@ -158,7 +163,7 @@ class GraphDB:
     @classmethod
     def run_query(
         cls,
-        driver: Any,
+        driver: "Driver",
         query: str,
         parameters: dict[str, Any] | None = None,
         *,

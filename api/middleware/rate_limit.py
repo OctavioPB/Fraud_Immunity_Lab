@@ -22,11 +22,16 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp
+
+if TYPE_CHECKING:
+    from redis import Redis
 
 log = structlog.get_logger(__name__)
 
@@ -71,12 +76,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     Gracefully no-ops if Redis is unavailable — never blocks the pipeline.
     """
 
-    def __init__(self, app, *, redis_url: str = _REDIS_URL) -> None:
+    def __init__(self, app: ASGIApp, *, redis_url: str = _REDIS_URL) -> None:
         super().__init__(app)
         self._redis_url = redis_url
-        self._redis = None
+        self._redis: Redis | None = None
 
-    def _get_redis(self):
+    def _get_redis(self) -> "Redis | None":
         if self._redis is None:
             try:
                 import redis as redis_lib  # type: ignore[import]
@@ -130,8 +135,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     from api.observability import RATE_LIMIT_EXCEEDED  # noqa: PLC0415
 
                     RATE_LIMIT_EXCEEDED.labels(tenant_id=tenant_id, bucket=bucket).inc()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("metrics_update_failed", error=str(exc))
                 return JSONResponse(
                     status_code=429,
                     content={

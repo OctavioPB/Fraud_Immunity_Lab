@@ -9,6 +9,7 @@ import contextlib
 import time
 import unittest.mock as mock
 
+import jwt as pyjwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -267,7 +268,7 @@ class TestJWTAuthMiddleware:
 
     def test_expired_token_raises(self) -> None:
         token = create_access_token("user-002", "tenant-xyz", expires_in_seconds=-1)
-        with pytest.raises(Exception):
+        with pytest.raises(pyjwt.ExpiredSignatureError):
             _decode_token(token)
 
     def test_exempt_paths_no_auth_required(self) -> None:

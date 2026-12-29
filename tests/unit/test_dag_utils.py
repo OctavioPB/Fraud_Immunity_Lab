@@ -5,6 +5,10 @@ Verifies kill-switch logic, budget cap reading, and connection fallbacks
 all without requiring a running Airflow instance.
 """
 
+import sys
+import types
+import unittest.mock as mock
+
 import pytest
 
 from red_team.dags.shared.dag_utils import (
@@ -13,6 +17,7 @@ from red_team.dags.shared.dag_utils import (
     get_detection_recall_threshold,
     get_red_team_enabled,
     is_dry_run,
+    post_webhook,
 )
 
 
@@ -94,3 +99,44 @@ class TestIsDryRun:
     def test_true_when_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
         assert is_dry_run() is True
+
+
+class TestAirflowVariableFailure:
+    @pytest.mark.parametrize(
+        ("name", "read"),
+        [
+            ("RED_TEAM_ENABLED", get_red_team_enabled),
+            ("SYNTHETIC_INJECTION_DRY_RUN", is_dry_run),
+        ],
+    )
+    def test_failed_read_is_logged_and_uses_env(
+        self, monkeypatch: pytest.MonkeyPatch, name, read
+    ) -> None:
+        variable = mock.Mock()
+        variable.get.side_effect = ConnectionError("metadata database down")
+        models = types.SimpleNamespace(Variable=variable)
+        monkeypatch.setitem(sys.modules, "airflow", types.SimpleNamespace())
+        monkeypatch.setitem(sys.modules, "airflow.models", models)
+        monkeypatch.setenv(name, "true")
+
+        with mock.patch("red_team.dags.shared.dag_utils.logger") as logger:
+            assert read() is True
+
+        assert logger.warning.call_args.kwargs["variable"] == name
+
+
+class TestPostWebhook:
+    def test_rejects_non_http_url(self) -> None:
+        with (
+            mock.patch("urllib.request.urlopen") as urlopen,
+            pytest.raises(ValueError, match="http"),
+        ):
+            post_webhook("file:///etc/passwd", {"text": "hi"})
+        urlopen.assert_not_called()
+
+    def test_posts_json(self) -> None:
+        with mock.patch("urllib.request.urlopen") as urlopen:
+            post_webhook("https://hooks.example.com/x", {"text": "hi"})
+        request = urlopen.call_args.args[0]
+        assert request.get_method() == "POST"
+        assert request.data == b'{"text": "hi"}'

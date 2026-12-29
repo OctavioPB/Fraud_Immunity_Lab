@@ -75,7 +75,8 @@ def _persist_nps(body: NPSSubmission) -> None:
         cur = conn.cursor()
         cur.execute(
             """
-            INSERT INTO nps_responses (tenant_id, score, label, comment, submitted_at_ms)
+            INSERT INTO nps_responses (tenant_id, score, label, comment,
+            submitted_at_ms)
             VALUES (%s, %s, %s, %s, %s)
             """,
             (
@@ -213,7 +214,7 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
         log.error("weekly_report_failed", tenant_id=tenant_id, error=str(exc))
         raise HTTPException(
             status_code=503, detail="Report generation temporarily unavailable."
-        )
+        ) from exc
 
 
 @router.get("/reports/{tenant_id}/weekly/text")
@@ -237,11 +238,17 @@ async def weekly_report_text(tenant_id: str, request: Request) -> dict[str, str]
         f"# Immunity Score Report — {data['week_label']}",
         f"**Tenant**: `{tenant_id}`",
         "",
-        f"## Immunity Score: {score['current']:.1f} / 100  {trend_arrow} {score['delta']:+.1f} vs. last week",
+        (
+            f"## Immunity Score: {score['current']:.1f} / 100  {trend_arrow} "
+            f"{score['delta']:+.1f} vs. last week"
+        ),
         "",
         "### Component Breakdown",
         f"- Detection Coverage: {data['components'].get('detection_coverage', 0):.1%}",
-        f"- False Positive Health: {data['components'].get('false_positive_health', 0):.1%}",
+        (
+            "- False Positive Health: "
+            f"{data['components'].get('false_positive_health', 0):.1%}"
+        ),
         f"- Model Freshness: {data['components'].get('model_freshness', 0):.1%}",
         f"- Scenario Diversity: {data['components'].get('scenario_diversity', 0):.1%}",
         "",
@@ -258,7 +265,10 @@ async def weekly_report_text(tenant_id: str, request: Request) -> dict[str, str]
     lines += [
         "",
         "### LLM Spend",
-        f"- Month-to-date: **${spend['month_to_date_usd']:.2f}** of ${spend['budget_usd']:.2f} ({spend['fraction']:.0%} of budget)",
+        (
+            f"- Month-to-date: **${spend['month_to_date_usd']:.2f}** of "
+            f"${spend['budget_usd']:.2f} ({spend['fraction']:.0%} of budget)"
+        ),
         f"- Last 7 days: ${spend['last_7_days_usd']:.2f}",
         "",
         "### Recommended Actions",
@@ -292,7 +302,8 @@ def _build_recommendations(
     if gaps:
         next_gap = gaps[0]
         actions.append(
-            f"Run a red-team DAG for `{next_gap}` — this attack type has never been tested "
+            f"Run a red-team DAG for `{next_gap}` — this attack type has never "
+            "been tested "
             f"and creates a detection blind spot."
         )
 
@@ -300,8 +311,10 @@ def _build_recommendations(
         worst = low_recall[0]
         if worst.recall < 0.90:
             actions.append(
-                f"Improve detection recall for `{worst.attack_type}` (currently {worst.recall:.0%}). "
-                f"Consider adding more scenario variants and retraining the drift detector."
+                f"Improve detection recall for `{worst.attack_type}` (currently "
+                f"{worst.recall:.0%}). "
+                "Consider adding more scenario variants and retraining the drift "
+                "detector."
             )
 
     if components.get("model_freshness", 1.0) < 0.70:
@@ -313,13 +326,15 @@ def _build_recommendations(
     if spend_fraction >= 0.80:
         actions.append(
             f"LLM spend is at {spend_fraction:.0%} of budget. "
-            "Review DAG schedules or increase the monthly budget cap to avoid throttling."
+            "Review DAG schedules or increase the monthly budget cap to avoid "
+            "throttling."
         )
 
     if score_delta < -5:
         actions.append(
             f"Immunity Score dropped {abs(score_delta):.1f} points this week. "
-            "Review the component breakdown for the root cause — check false positive rate and freshness."
+            "Review the component breakdown for the root cause — check false "
+            "positive rate and freshness."
         )
 
     if not actions:

@@ -14,9 +14,11 @@ Pipeline stages:
       ↓
   compute_baseline_score     ← calculate initial Immunity Score and store in PostgreSQL
       ↓
-  first_red_team_run         ← trigger attack_orchestrator for tenant (if RED_TEAM_ENABLED)
+  first_red_team_run         ← trigger attack_orchestrator for tenant (if
+                               RED_TEAM_ENABLED)
       ↓
-  send_welcome_notification  ← post Slack alert + set Airflow Variable for dashboard access
+  send_welcome_notification  ← post Slack alert + set Airflow Variable for dashboard
+                               access
 
 Trigger: manual only (DAG run with `conf={"tenant_id": "acme", "history_days": 90}`)
 Tags: ["onboarding"]
@@ -39,12 +41,14 @@ from red_team.dags.shared.dag_utils import (
     get_dag_run_id,
     get_red_team_enabled,
     is_dry_run,
+    post_webhook,
 )
 
 doc_md = """
 ## onboarding_dag
 
-**Purpose**: Automated customer onboarding — from raw transaction history to live Immunity Score.
+**Purpose**: Automated customer onboarding — from raw transaction history to live
+Immunity Score.
 
 **Trigger**: Manual only.
 ```
@@ -52,12 +56,16 @@ airflow dags trigger onboarding_dag --conf '{"tenant_id": "acme", "history_days"
 ```
 
 **Stages**:
-1. `validate_tenant` — confirm tenant exists in PostgreSQL and Pinecone index is accessible
+1. `validate_tenant` — confirm tenant exists in PostgreSQL and Pinecone index is
+   accessible
 2. `historical_backfill` — write up to `history_days` of transactions to Neo4j
-3. `build_behavioral_profiles` — embed behavioral profiles into Pinecone (`{tenant_id}` namespace)
+3. `build_behavioral_profiles` — embed behavioral profiles into Pinecone (`{tenant_id}`
+   namespace)
 4. `compute_baseline_score` — compute and persist the initial Immunity Score
-5. `first_red_team_run` — trigger `attack_orchestrator` for tenant (skipped if kill-switch off)
-6. `send_welcome_notification` — Slack alert to #cs-{tenant_id} + Airflow Variable for access
+5. `first_red_team_run` — trigger `attack_orchestrator` for tenant (skipped if
+   kill-switch off)
+6. `send_welcome_notification` — Slack alert to #cs-{tenant_id} + Airflow Variable for
+   access
 
 **Kill-switch behavior**:
 - `first_red_team_run` is skipped if `RED_TEAM_ENABLED=false` (Hard Rule #5)
@@ -86,10 +94,10 @@ airflow dags trigger onboarding_dag --conf '{"tenant_id": "acme", "history_days"
         "history_days": 90,
     },
 )
-def onboarding_dag():
+def onboarding_dag() -> None:
 
     @task
-    def validate_tenant(**context) -> dict[str, Any]:
+    def validate_tenant(**context: Any) -> dict[str, Any]:
         """
         Confirm the tenant exists and all dependencies are reachable.
         Raises ValueError if the tenant is not provisioned — halts the DAG cleanly.
@@ -211,7 +219,8 @@ def onboarding_dag():
 
         builder = ProfileBuilder(dry_run=dry_run)
 
-        # In production: query Neo4j for all accounts in this tenant and their transactions.
+        # In production: query Neo4j for all accounts in this tenant and their
+        # transactions.
         # Here: build profiles for the same bootstrap accounts used in backfill.
         accounts = _get_backfill_account_ids(
             tenant_id, backfill_result.get("backfill_written", 0)
@@ -409,7 +418,9 @@ def _generate_bootstrap_events(tenant_id: str, history_days: int) -> list[dict]:
             receiver = rng.choice(account_ids)
             events.append(
                 {
-                    "transaction_id": f"btx_{tenant_id[:4]}_{rng.randint(100000, 999999)}",
+                    "transaction_id": (
+                        f"btx_{tenant_id[:4]}_{rng.randint(100000, 999999)}"
+                    ),
                     "account_id": sender,
                     "amount": round(rng.uniform(5.0, 5000.0), 2),
                     "currency": rng.choice(currencies),
@@ -486,29 +497,19 @@ def _send_slack_notification(
         return
 
     try:
-        import json
-        import urllib.request
+        payload = {
+            "text": (
+                f":rocket: *Onboarding complete* — `{tenant_id}`\n"
+                f">• Baseline Immunity Score: *{baseline_score:.1f}*\n"
+                f">• Behavioral profiles built: *{profiles}*\n"
+                f">• Historical transactions ingested: *{backfill}*\n"
+                ">• First red-team run triggered: "
+                f"*{'yes' if red_team_triggered else 'no (kill-switch off)'}*\n"
+                f">Dashboard is ready. Share access with the customer."
+            )
+        }
 
-        payload = json.dumps(
-            {
-                "text": (
-                    f":rocket: *Onboarding complete* — `{tenant_id}`\n"
-                    f">• Baseline Immunity Score: *{baseline_score:.1f}*\n"
-                    f">• Behavioral profiles built: *{profiles}*\n"
-                    f">• Historical transactions ingested: *{backfill}*\n"
-                    f">• First red-team run triggered: *{'yes' if red_team_triggered else 'no (kill-switch off)'}*\n"
-                    f">Dashboard is ready. Share access with the customer."
-                )
-            }
-        ).encode()
-
-        req = urllib.request.Request(
-            webhook_url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        urllib.request.urlopen(req, timeout=5)
+        post_webhook(webhook_url, payload)
         log.info("slack_notification_sent", tenant_id=tenant_id)
     except Exception as exc:
         log.warning("slack_notification_failed", tenant_id=tenant_id, error=str(exc))

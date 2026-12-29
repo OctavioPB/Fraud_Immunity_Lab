@@ -23,11 +23,14 @@ any call to OpenAI or Pinecone.
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from ml.embeddings.pii_tokenizer import PIITokenizer
+
+if TYPE_CHECKING:
+    from pinecone import Index
 
 log = structlog.get_logger(__name__)
 
@@ -86,7 +89,7 @@ class ProfileBuilder:
 
     # ── Pinecone connection (lazy) ─────────────────────────────────────────────
 
-    def _get_index(self) -> Any:
+    def _get_index(self) -> "Index":
         if self._index is not None:
             return self._index
         try:
@@ -94,10 +97,10 @@ class ProfileBuilder:
 
             pc = Pinecone(api_key=self._pc_key)
             self._index = pc.Index(_PINECONE_INDEX_CLEAN)
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "pinecone-client not installed. Run: pip install pinecone-client"
-            )
+            ) from exc
         return self._index
 
     # ── Embedding ──────────────────────────────────────────────────────────────
@@ -113,8 +116,10 @@ class ProfileBuilder:
                 input=text,
             )
             return response.data[0].embedding
-        except ImportError:
-            raise RuntimeError("openai package not installed. Run: pip install openai")
+        except ImportError as exc:
+            raise RuntimeError(
+                "openai package not installed. Run: pip install openai"
+            ) from exc
 
     # ── Profile statistics computation ────────────────────────────────────────
 
@@ -403,5 +408,5 @@ class ProfileBuilder:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

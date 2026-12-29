@@ -199,7 +199,10 @@ class TenantProvisioner:
             variable_key = f"TENANT_{tenant_id.upper().replace('-', '_')}_ID"
             payload = json.dumps({"key": variable_key, "value": tenant_id}).encode()
 
-            req = urllib.request.Request(
+            if not _AIRFLOW_API_URL.startswith(("http://", "https://")):
+                raise ValueError("AIRFLOW_API_URL must start with http:// or https://")
+
+            req = urllib.request.Request(  # noqa: S310 - scheme checked above
                 f"{_AIRFLOW_API_URL}/variables",
                 data=payload,
                 headers={"Content-Type": "application/json"},
@@ -212,7 +215,8 @@ class TenantProvisioner:
             ).decode()
             req.add_header("Authorization", f"Basic {creds}")
 
-            with urllib.request.urlopen(req, timeout=3) as resp:
+            # Scheme checked above
+            with urllib.request.urlopen(req, timeout=3) as resp:  # noqa: S310
                 if resp.status in (200, 201):
                     status.airflow_variable_set = True
                     log.info("tenant_airflow_variable_set", variable=variable_key)
@@ -250,8 +254,10 @@ class TenantProvisioner:
 
             r = redis_lib.from_url(_REDIS_URL, decode_responses=True)
             r.delete(f"tenant:{tenant_id}:active")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning(
+                "tenant_active_flag_clear_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
         log.info("tenant_deactivated", tenant_id=tenant_id, success=deactivated)
         return deactivated
@@ -301,5 +307,5 @@ class TenantProvisioner:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

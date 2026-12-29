@@ -11,6 +11,7 @@ Validates:
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from red_team.scenarios.schema import (
     ScenarioYamlConfig,
@@ -97,7 +98,7 @@ class TestSchemaValidation:
             )
 
     def test_invalid_complexity_rejected(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="complexity"):
             ScenarioYamlConfig(
                 name="test",
                 version="1.0.0",
@@ -110,7 +111,7 @@ class TestSchemaValidation:
             )
 
     def test_extra_fields_rejected(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="unknown_field"):
             ScenarioYamlConfig(
                 name="test",
                 version="1.0.0",

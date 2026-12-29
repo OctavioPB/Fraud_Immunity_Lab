@@ -236,8 +236,6 @@ class TestBatchBackfillLoader:
         transactions = [_make_transaction_event() for _ in range(12)]
         written_batches: list[list] = []
 
-        original_write = loader._write_batch
-
         def capture_batch(rows):
             written_batches.append(rows)
             return len(rows)

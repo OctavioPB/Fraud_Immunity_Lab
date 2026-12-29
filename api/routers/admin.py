@@ -18,13 +18,16 @@ import os
 import random
 import time
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from fastapi import APIRouter, Request, status
 
 from api.db.connection import get_database_url
 from api.routers.immunity_score import get_tenant_id
+
+if TYPE_CHECKING:
+    from redis import Redis
 
 log = structlog.get_logger(__name__)
 
@@ -66,13 +69,15 @@ _DEMO_RECALLS: dict[str, float] = {
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-def _redis_client() -> Any:
+def _redis_client() -> "Redis":
     try:
         import redis as redis_lib  # type: ignore[import]
 
         return redis_lib.from_url(_REDIS_URL, decode_responses=True)
-    except ImportError:
-        raise RuntimeError("redis package not installed. Run: pip install redis")
+    except ImportError as exc:
+        raise RuntimeError(
+            "redis package not installed. Run: pip install redis"
+        ) from exc
 
 
 # ── Reset ──────────────────────────────────────────────────────────────────────
@@ -129,7 +134,8 @@ def _reset_postgres(tenant_id: str) -> list[str]:
             deleted = cur.rowcount
         conn.close()
         return [
-            f"PostgreSQL: deleted {deleted} score history row(s) for tenant '{tenant_id}'"
+            f"PostgreSQL: deleted {deleted} score history row(s) for tenant "
+            f"'{tenant_id}'"
         ]
     except ImportError:
         return ["PostgreSQL: skipped (psycopg2 not installed)"]
@@ -483,7 +489,8 @@ async def reset_database(request: Request) -> dict:
     description=(
         "Populates Redis detection metrics, Neo4j fraud graph nodes, and PostgreSQL "
         "score history with realistic synthetic data for the authenticated tenant. "
-        "Safe to call repeatedly — earlier demo rings, accounts and alerts are replaced, "
+        "Safe to call repeatedly — earlier demo rings, accounts and alerts are "
+        "replaced, "
         "and PostgreSQL uses ON CONFLICT DO NOTHING."
     ),
 )

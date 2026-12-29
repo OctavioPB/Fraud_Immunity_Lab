@@ -91,7 +91,7 @@ class TestTransactionConsumer:
 
     def test_deserialize_raises_on_corrupt_bytes(self) -> None:
         consumer = _make_consumer(TransactionConsumer)
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError, match="magic byte"):
             consumer.deserialize(b"totally not avro")
 
     def test_deserialize_raises_on_missing_magic_byte(self) -> None:
@@ -120,7 +120,7 @@ class TestLoginConsumer:
 
     def test_deserialize_raises_on_corrupt_bytes(self) -> None:
         consumer = _make_consumer(LoginConsumer)
-        with pytest.raises(Exception):
+        with pytest.raises(EOFError):
             consumer.deserialize(b"\x00\x00\x00\x00\x01garbage_avro")
 
 

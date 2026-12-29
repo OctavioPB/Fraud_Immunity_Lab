@@ -17,7 +17,8 @@ Tasks:
   report_detection_summary ← log coverage metrics + Hard Rule #6 recall check
 
 Schedule:
-  - Daily at 02:00 UTC (between profile_refresh_dag at 01:00 and model_retraining_trigger at 03:00)
+  - Daily at 02:00 UTC (between profile_refresh_dag at 01:00 and
+    model_retraining_trigger at 03:00)
   - On-demand: triggered by attack_orchestrator via Airflow TriggerDagRunOperator
     when a laundering-type scenario is injected.
 
@@ -57,7 +58,8 @@ The scheduled daily run always executes (it reads live + synthetic data).
   the scenario type is considered covered.
 
 **Dependencies**:
-- Airflow Connections: Neo4j credentials via env vars (Sprint 5; Airflow Connection in Sprint 9)
+- Airflow Connections: Neo4j credentials via env vars (Sprint 5; Airflow Connection in
+  Sprint 9)
 - Airflow Variables: `FRAUD_RING_ALERT_THRESHOLD`, `FRAUD_RING_WINDOW_DAYS`
 - Kafka topics: `alerts` (must pre-exist)
 
@@ -179,7 +181,8 @@ def community_detection_dag() -> None:
                 target=_MIN_PRECISION_TARGET,
                 action_required=(
                     "Louvain detection precision < 85% on synthetic rings. "
-                    "Money-laundering scenario types MUST NOT be deployed to production "
+                    "Money-laundering scenario types MUST NOT be deployed to "
+                    "production "
                     "until precision recovers. (Hard Rule #6)"
                 ),
             )

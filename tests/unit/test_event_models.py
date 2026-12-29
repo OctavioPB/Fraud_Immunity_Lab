@@ -1,8 +1,9 @@
-"""Unit tests for Pydantic event models — validation, synthetic flag, property accessors."""
+"""Unit tests for Pydantic event models: validation, synthetic flag, properties."""
 
 import time
 
 import pytest
+from pydantic import ValidationError
 
 from ingestion.schemas.models import (
     DeviceEvent,
@@ -36,11 +37,11 @@ class TestTransactionEvent:
         assert event.currency == "USD"
 
     def test_amount_must_be_positive(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="amount"):
             self._valid(amount=-1.00)
 
     def test_amount_zero_rejected(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="amount"):
             self._valid(amount=0)
 
     def test_is_synthetic_true(self) -> None:

@@ -21,7 +21,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -29,6 +29,9 @@ from ingestion.schemas.models import DeviceEvent, LoginEvent, TransactionEvent
 from ingestion.schemas.registry import deserialize, load_schema
 from ml.embeddings.pii_tokenizer import PIITokenizer
 from ml.graph.schema import GraphDB
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
@@ -112,7 +115,7 @@ class GraphIngestionConsumer:
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         tokenizer: PIITokenizer | None = None,
         *,
         tenant_id: str = _DEFAULT_TENANT_ID,
@@ -128,7 +131,7 @@ class GraphIngestionConsumer:
 
     # ── Neo4j driver (lazy) ────────────────────────────────────────────────────
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver
@@ -185,7 +188,6 @@ class GraphIngestionConsumer:
         raw_account_id = event.get("account_id", "")
         account_token = self._tokenizer.tokenize(raw_account_id)
 
-        geo = event.get("geo") or {}
         metadata = event.get("metadata") or {}
         is_synthetic = (
             metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
@@ -194,7 +196,7 @@ class GraphIngestionConsumer:
         return {
             "session_id": event.get("session_id", ""),
             "account_id": account_token,
-            "ip_address": event.get("ip_address", "0.0.0.0"),
+            "ip_address": event.get("ip_address", "0.0.0.0"),  # noqa: S104 - not a bind
             # Login events carry no device. A shared placeholder would link every
             # account to one device and look like collusion, so leave it empty.
             "device_id": event.get("device_id"),
@@ -346,8 +348,8 @@ class GraphIngestionConsumer:
                 dead_letter_topic,
                 is_retriable_poll_error,
             )
-        except ImportError:
-            raise RuntimeError("confluent-kafka not installed.")
+        except ImportError as exc:
+            raise RuntimeError("confluent-kafka not installed.") from exc
 
         consumer = Consumer(
             {
@@ -441,7 +443,7 @@ class BatchBackfillLoader:
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         tokenizer: PIITokenizer | None = None,
         *,
         batch_size: int = _BATCH_SIZE,
@@ -456,7 +458,7 @@ class BatchBackfillLoader:
         self._tenant_id = tenant_id
         self._dry_run = dry_run
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver

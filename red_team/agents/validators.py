@@ -137,7 +137,8 @@ def validate_and_sanitize(
       3. If PII found: strip it, log, then re-validate the sanitized copy
 
     Returns (result, sanitized_data).
-    If structural validation fails, returns (result, original_data) — do not use the data.
+    If structural validation fails, returns (result, original_data) — do not use the
+    data.
     """
     schema_result = validate_schema(data)
     if not schema_result.valid:

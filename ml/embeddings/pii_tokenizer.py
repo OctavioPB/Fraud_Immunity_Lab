@@ -181,14 +181,16 @@ class PIITokenizer:
         stats: dict[str, Any],
     ) -> str:
         """
-        Serialize a user's behavioral statistics into a text blob suitable for embedding.
+        Serialize a user's behavioral statistics into a text blob suitable for
+        embedding.
 
         The text uses the token (not raw account_id) so Hard Rule #4 is enforced
         at the embedding boundary.
 
         Args:
             account_token: Tokenized account identifier (`tok_...`).
-            stats: Dict of behavioral statistics (amounts, categories, time patterns, geo).
+            stats: Dict of behavioral statistics (amounts, categories, time patterns,
+                geo).
 
         Returns:
             Human-readable text describing the behavioral profile.

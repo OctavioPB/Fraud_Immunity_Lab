@@ -61,8 +61,8 @@ def _decode_token(token: str) -> dict:
     """
     try:
         import jwt as pyjwt  # type: ignore[import]
-    except ImportError:
-        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT")
+    except ImportError as exc:
+        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT") from exc
 
     payload = pyjwt.decode(
         token,
@@ -110,7 +110,10 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 status_code=401,
                 content={
-                    "detail": "Authorization header missing or malformed. Expected: Bearer <token>"
+                    "detail": (
+                        "Authorization header missing or malformed. "
+                        "Expected: Bearer <token>"
+                    )
                 },
             )
 
@@ -165,8 +168,8 @@ def create_access_token(
     """
     try:
         import jwt as pyjwt  # type: ignore[import]
-    except ImportError:
-        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT")
+    except ImportError as exc:
+        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT") from exc
 
     now = int(time.time())
     payload = {

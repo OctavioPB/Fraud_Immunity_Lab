@@ -13,8 +13,6 @@ ImmunityScore formula:
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -90,11 +88,6 @@ class ScoreHistoryResponse(BaseModel):
     days: int = Field(ge=1, le=365)
     points: list[ScoreHistoryPoint]
     point_count: int
-
-    @field_validator("point_count", mode="before")
-    @classmethod
-    def set_point_count(cls, v: Any, info: Any) -> int:
-        return v
 
 
 class AttackTypeCoverage(BaseModel):

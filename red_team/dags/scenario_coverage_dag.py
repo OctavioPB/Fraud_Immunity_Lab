@@ -81,7 +81,8 @@ def scenario_coverage_dag() -> None:
     @task(task_id="compute_coverage_metrics")
     def compute_coverage_metrics(**context: Any) -> dict[str, Any]:
         """
-        Compute detection recall per attack type from Redis detection_results aggregation.
+        Compute detection recall per attack type from Redis detection_results
+        aggregation.
 
         Sprint 7: reads from Redis keys written by anomaly_pipeline and
         community_detection_dag. Sprint 9: adds per-tenant scoping.
@@ -127,7 +128,10 @@ def scenario_coverage_dag() -> None:
                             attack_type=attack_type,
                             recall=round(recall, 4),
                             threshold=recall_threshold,
-                            hard_rule="Rule #6: scenario must not deploy until recall ≥ threshold",
+                            hard_rule=(
+                                "Rule #6: scenario must not deploy until "
+                                "recall ≥ threshold"
+                            ),
                         )
                     else:
                         log.info(
@@ -319,7 +323,10 @@ def scenario_coverage_dag() -> None:
                     {
                         "attack_type": at,
                         "priority": 2,
-                        "reason": f"recall {recalls.get(at, 0.0):.4f} < threshold — Hard Rule #6",
+                        "reason": (
+                            f"recall {recalls.get(at, 0.0):.4f} < threshold "
+                            "— Hard Rule #6"
+                        ),
                     }
                 )
 
@@ -346,7 +353,7 @@ def scenario_coverage_dag() -> None:
     # ── Task wiring ────────────────────────────────────────────────────────────
     metrics = compute_coverage_metrics()
     gaps = identify_coverage_gaps(metrics)
-    published = publish_coverage_to_redis(metrics, gaps)
+    publish_coverage_to_redis(metrics, gaps)
     recommend_next_scenarios(gaps, metrics)
 
 

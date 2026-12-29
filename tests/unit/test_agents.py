@@ -11,6 +11,7 @@ import unittest.mock as mock
 import uuid
 
 import pytest
+from pydantic import ValidationError
 
 from red_team.agents.account_takeover_agent import AccountTakeoverAgent
 from red_team.agents.base_agent import (
@@ -157,7 +158,7 @@ class TestScenarioConfig:
         uuid.UUID(s.scenario_id)  # raises if not a valid UUID
 
     def test_invalid_complexity_rejected(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="complexity"):
             ScenarioConfig(
                 attack_type="phishing",
                 complexity="mega",
@@ -168,7 +169,7 @@ class TestScenarioConfig:
             )
 
     def test_empty_evasion_tactics_rejected(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="evasion_tactics"):
             ScenarioConfig(
                 attack_type="phishing",
                 complexity="high",
@@ -331,7 +332,7 @@ class TestAuditIntegration:
         patcher = _patch_openai(agent, invalid_response)
         with mock.patch.object(agent._audit, "append") as mock_append:
             try:
-                with pytest.raises(Exception):
+                with pytest.raises(RuntimeError, match="exhausted"):
                     agent.generate_scenario()
             finally:
                 patcher.stop()

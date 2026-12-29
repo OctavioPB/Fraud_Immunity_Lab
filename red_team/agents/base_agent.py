@@ -16,8 +16,9 @@ import os
 import time
 import uuid
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from threading import Lock
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 import structlog
 from pydantic import BaseModel, Field
@@ -54,14 +55,17 @@ class ScenarioConfig(BaseModel):
     origin: str = "red_team"
 
 
+P = ParamSpec("P")
+R = TypeVar("R")
+
 # ── Kill-switch decorator ─────────────────────────────────────────────────────
 
 
-def require_red_team_enabled(fn):  # type: ignore[no-untyped-def]
+def require_red_team_enabled(fn: Callable[P, R]) -> Callable[P, R]:
     """Blocks execution when RED_TEAM_ENABLED != 'true'. (Hard Rule #5)"""
 
     @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         if os.getenv("RED_TEAM_ENABLED", "false").lower() != "true":
             logger.warning("red_team_disabled_kill_switch", fn=fn.__qualname__)
             raise RuntimeError(

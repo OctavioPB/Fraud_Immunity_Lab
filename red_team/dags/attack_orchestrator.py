@@ -56,7 +56,8 @@ doc_md = """
 
 **Trigger conditions**:
 - Scheduled: every 6 hours in staging (configurable via `ATTACK_ORCHESTRATOR_SCHEDULE`)
-- Manual: trigger with optional `conf = {"scenario_yaml": "<filename>"}` to pin a scenario
+- Manual: trigger with optional `conf = {"scenario_yaml": "<filename>"}` to pin a
+  scenario
 - Production: manual-trigger only (`schedule_interval=None`) unless explicitly changed
 
 **Kill-switch**: Set Airflow Variable `RED_TEAM_ENABLED = false` to stop all activity.
@@ -65,7 +66,8 @@ are skipped within one DAG evaluation cycle.
 
 **Dependencies**:
 - Airflow Connections: `kafka_default`, `openai_default`
-- Airflow Variables: `RED_TEAM_ENABLED`, `SYNTHETIC_INJECTION_DRY_RUN`, `AGENT_BUDGET_USD_PER_RUN`
+- Airflow Variables: `RED_TEAM_ENABLED`, `SYNTHETIC_INJECTION_DRY_RUN`,
+  `AGENT_BUDGET_USD_PER_RUN`
 - Kafka topics: `transactions`, `logins`, `devices`, `synthetic_audit` (must pre-exist)
 
 **XCom keys produced**:
@@ -145,7 +147,8 @@ def attack_orchestrator() -> None:
     @task(task_id="generate_synthetic_fraud")
     def generate_synthetic_fraud(scenario_yaml: str, dag_run_id: str) -> dict[str, str]:
         """
-        Load scenario YAML, select the matching attacker agent, call generate_scenario().
+        Load scenario YAML, select the matching attacker agent, call
+        generate_scenario().
         Returns {"scenario_id": str, "scenario_json": str} — compact; no event payloads.
         """
         assert_red_team_enabled()
@@ -285,7 +288,8 @@ def attack_orchestrator() -> None:
             attack_type=injection_summary["attack_type"],
             agent_class="attack_orchestrator",
             agent_version=generation_data.get("agent_version", "1.0.0"),
-            cost_usd=0.0,  # cost tracked in generate_synthetic_fraud; aggregated in Sprint 7
+            # Cost is tracked in generate_synthetic_fraud; aggregated in Sprint 7
+            cost_usd=0.0,
             validation_passed=True,
             pii_detected=False,
             injected_at_ms=injection_summary.get("injected_at_ms"),

@@ -79,7 +79,8 @@ class TestBuildTransactionText:
         event = _make_transaction_event()
         event["account_id"] = "SENSITIVE-ACC-999"
         text = _build_transaction_text(event)
-        # account_id is in the event dict but _build_transaction_text should not output it
+        # account_id is in the event dict but _build_transaction_text should not output
+        # it
         assert "SENSITIVE-ACC-999" not in text
 
     def test_no_synthetic_tag_in_text(self) -> None:

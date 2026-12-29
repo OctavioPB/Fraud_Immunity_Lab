@@ -452,7 +452,7 @@ ImmunityScore (0–100) =
 - [x] Make the Neo4j uniqueness constraints per tenant, and look up nodes by tenant and ID together. `make seed` also upgrades existing databases
 - [ ] Raise unit test coverage from 50% to the 80% that CI requires. Most DAGs, `tenant_provisioner.py`, `admin.py` and `synthetic_profile_injector.py` have little or none
 - [x] Format the repo with Black and Prettier, and apply the automatic Ruff fixes
-- [ ] Fix the 261 remaining Ruff findings by hand. Most are long lines (86), `random` used for test data (56) and `Any` types (44)
+- [x] Fix the 261 remaining Ruff findings by hand. `random` is allowed only in seven named files that make up demo, stub or synthetic data (see `pyproject.toml`)
 - [ ] Mount `red_team`, `ml`, `api` and `ingestion` in the Airflow containers, with their dependencies and `DATABASE_URL`. Only `red_team/dags` and `red_team/agents` are mounted, so DAG imports probably fail. *Read, not reproduced*
 
 ### Gate
@@ -460,7 +460,7 @@ ImmunityScore (0–100) =
 - An integration test publishes one event of each type and finds it stored, with nothing in the dead-letter topic
 - A budget of $0 blocks every AI call
 
-**Status (2026-12-29): gate not met.** Unit tests pass with no network, the $0 budget rule is tested, and the integration tests pass repeatedly on real services. CI still fails on coverage and the remaining Ruff findings.
+**Status (2026-12-29): gate not met.** Unit tests pass with no network, the $0 budget rule is tested, and the integration tests pass repeatedly on real services. Ruff is clean. CI still fails on coverage.
 
 ---
 

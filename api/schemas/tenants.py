@@ -11,7 +11,10 @@ class TenantCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tenant_id: str = Field(
-        description="Unique slug identifier for this tenant (lowercase alphanumeric + hyphens).",
+        description=(
+            "Unique slug identifier for this tenant (lowercase "
+            "alphanumeric + hyphens)."
+        ),
         min_length=2,
         max_length=64,
     )

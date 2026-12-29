@@ -50,7 +50,8 @@ attack type weekly. Prevents detection models from overfitting to stale patterns
 These are intended to be committed to git by the operator after review.
 
 **Dependencies**:
-- Airflow Variables: `RED_TEAM_ENABLED`, `AGENT_BUDGET_USD_PER_RUN`, `SCENARIO_VARIANTS_PER_RUN`
+- Airflow Variables: `RED_TEAM_ENABLED`, `AGENT_BUDGET_USD_PER_RUN`,
+  `SCENARIO_VARIANTS_PER_RUN`
 - Airflow Connections: `openai_default`
 
 **Hard Rules enforced**: #3, #5
@@ -162,7 +163,8 @@ def scenario_generator() -> None:
     def write_new_configs(variants: list[dict[str, str]]) -> list[str]:
         """
         Serialize new ScenarioConfig dicts to dated YAML files.
-        Files are written to scenarios/ and must be reviewed + committed by the operator.
+        Files are written to scenarios/ and must be reviewed + committed by the
+        operator.
         """
         assert_red_team_enabled()
 
@@ -210,7 +212,8 @@ def scenario_generator() -> None:
     def report_coverage(written_files: list[str]) -> dict[str, Any]:
         """
         Log final coverage metrics after generation.
-        Alert (via structlog warning) if any canonical attack type still has < 2 scenarios.
+        Alert (via structlog warning) if any canonical attack type still has
+        < 2 scenarios.
         """
         import structlog
 

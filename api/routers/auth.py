@@ -35,7 +35,7 @@ class TokenRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105 - OAuth scheme name
     tenant_id: str
 
 
@@ -67,6 +67,6 @@ async def issue_token(body: TokenRequest) -> TokenResponse:
     log.info("auth_token_issued", username=body.username, tenant_id=body.tenant_id)
     return TokenResponse(
         access_token=token,
-        token_type="bearer",
+        token_type="bearer",  # noqa: S106 - OAuth scheme name
         tenant_id=body.tenant_id,
     )

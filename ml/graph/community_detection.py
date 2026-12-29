@@ -32,11 +32,14 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from ml.graph.schema import GraphDB
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
@@ -171,7 +174,7 @@ class CommunityDetector:
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         *,
         dry_run: bool = False,
         dag_run_id: str | None = None,
@@ -180,7 +183,7 @@ class CommunityDetector:
         self._dry_run = dry_run
         self._dag_run_id = dag_run_id
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver
@@ -324,8 +327,10 @@ class CommunityDetector:
         Run a full Louvain detection pass.
 
         Args:
-            window_days: Only consider edges in the last N days (default: FRAUD_RING_WINDOW_DAYS).
-            min_cluster_size: Skip clusters smaller than this (default: FRAUD_RING_MIN_CLUSTER_SIZE).
+            window_days: Only consider edges in the last N days (default:
+                FRAUD_RING_WINDOW_DAYS).
+            min_cluster_size: Skip clusters smaller than this (default:
+                FRAUD_RING_MIN_CLUSTER_SIZE).
 
         Returns:
             {
@@ -493,7 +498,10 @@ class CommunityDetector:
             return {
                 "scenario_id": scenario_id,
                 "ring_detected": False,
-                "reason": f"only {len(injected_account_tokens)} accounts — below min cluster size {_MIN_CLUSTER_SIZE}",
+                "reason": (
+                    f"only {len(injected_account_tokens)} accounts — below "
+                    f"min cluster size {_MIN_CLUSTER_SIZE}"
+                ),
             }
 
         since_ms = int(time.time() * 1000) - window_days * 86_400_000

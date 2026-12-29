@@ -25,9 +25,14 @@ Sprint 7: wired to Immunity Score engine for DetectionCoverage component.
 import json
 import os
 import time
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import structlog
+
+if TYPE_CHECKING:
+    from celery import Celery, Task
+    from celery.result import AsyncResult
 
 log = structlog.get_logger(__name__)
 
@@ -42,7 +47,7 @@ _OPENAI_MODEL: str = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large
 # ── Celery app ─────────────────────────────────────────────────────────────────
 
 
-def _make_celery_app() -> Any:
+def _make_celery_app() -> "Celery | None":
     try:
         from celery import Celery  # type: ignore[import]
 
@@ -69,10 +74,10 @@ def _make_celery_app() -> Any:
 celery_app = _make_celery_app()
 
 
-def _task(*args, **kwargs):
-    """Decorator that registers a Celery task if Celery is available, else is a no-op."""
+def _task(*args: Any, **kwargs: Any) -> Callable[..., Any]:
+    """Register a Celery task if Celery is available, else do nothing."""
 
-    def decorator(fn):
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         if celery_app is not None:
             return celery_app.task(*args, **kwargs)(fn)
         return fn
@@ -132,8 +137,8 @@ def _embed_text(text: str, openai_key: str) -> list[float]:
         client = OpenAI(api_key=openai_key)
         response = client.embeddings.create(model=_OPENAI_MODEL, input=text)
         return response.data[0].embedding
-    except ImportError:
-        raise RuntimeError("openai package not installed.")
+    except ImportError as exc:
+        raise RuntimeError("openai package not installed.") from exc
 
 
 # ── Kafka result publisher ─────────────────────────────────────────────────────
@@ -171,7 +176,7 @@ def _publish_detection_result(result_dict: dict[str, Any]) -> None:
 
 @_task(name="anomaly_pipeline.embed_transaction", bind=True, max_retries=3)
 def embed_transaction(
-    self: Any,
+    self: "Task",
     transaction_event: dict[str, Any],
     account_token: str,
 ) -> dict[str, Any]:
@@ -213,13 +218,15 @@ def embed_transaction(
             retries=self.request.retries if hasattr(self, "request") else 0,
         )
         if hasattr(self, "retry"):
-            raise self.retry(exc=exc, countdown=2 ** (self.request.retries + 1))
+            raise self.retry(
+                exc=exc, countdown=2 ** (self.request.retries + 1)
+            ) from exc
         raise
 
 
 @_task(name="anomaly_pipeline.detect_drift", bind=True, max_retries=3)
 def detect_drift(
-    self: Any,
+    self: "Task",
     embed_result: dict[str, Any],
     account_segment: str | None = None,
 ) -> dict[str, Any]:
@@ -255,13 +262,15 @@ def detect_drift(
             error=str(exc),
         )
         if hasattr(self, "retry"):
-            raise self.retry(exc=exc, countdown=2 ** (self.request.retries + 1))
+            raise self.retry(
+                exc=exc, countdown=2 ** (self.request.retries + 1)
+            ) from exc
         raise
 
 
 @_task(name="anomaly_pipeline.publish_detection_result", bind=True, max_retries=5)
 def publish_detection_result(
-    self: Any,
+    self: "Task",
     detection_event: dict[str, Any],
 ) -> dict[str, Any]:
     """
@@ -285,7 +294,9 @@ def publish_detection_result(
             error=str(exc),
         )
         if hasattr(self, "retry"):
-            raise self.retry(exc=exc, countdown=2 ** (self.request.retries + 1))
+            raise self.retry(
+                exc=exc, countdown=2 ** (self.request.retries + 1)
+            ) from exc
         raise
 
 
@@ -298,7 +309,7 @@ def run_detection_pipeline(
     *,
     account_segment: str | None = None,
     async_mode: bool = True,
-) -> Any:
+) -> "AsyncResult | dict[str, Any]":
     """
     Kick off the full detection pipeline for a transaction.
 
@@ -310,7 +321,8 @@ def run_detection_pipeline(
         transaction_event: Raw Kafka transaction event dict.
         account_token: Pre-tokenized account identifier.
         account_segment: Account segment for threshold selection.
-        async_mode: If True, dispatch as async Celery chain. If False, run synchronously.
+        async_mode: If True, dispatch as async Celery chain. If False, run
+            synchronously.
 
     Returns:
         AsyncResult (async) or detection_event dict (sync).
@@ -356,8 +368,10 @@ def run_scenario_detection_eval(
     Args:
         scenario_id: The scenario's UUID.
         scenario_dict: The full scenario config dict.
-        injected_account_tokens: List of tokenized account IDs that received synthetic events.
-        async_mode: Whether to dispatch as Celery chain (True) or run synchronously (False).
+        injected_account_tokens: List of tokenized account IDs that received synthetic
+            events.
+        async_mode: Whether to dispatch as Celery chain (True) or run synchronously
+            (False).
 
     Returns:
         {scenario_id, accounts_evaluated, flagged_count, recall, eval_status}
