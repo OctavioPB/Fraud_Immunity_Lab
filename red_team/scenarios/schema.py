@@ -58,9 +58,7 @@ class ScenarioYamlConfig(BaseModel):
             "friendly_fraud",
         }
         if v not in known:
-            raise ValueError(
-                f"Unknown attack_type '{v}'. Known types: {sorted(known)}"
-            )
+            raise ValueError(f"Unknown attack_type '{v}'. Known types: {sorted(known)}")
         return v
 
 

@@ -129,10 +129,13 @@ git log --all --full-history -- .env
 | OpenAI API Key | `OPENAI_API_KEY` | | |
 | Pinecone API Key | `PINECONE_API_KEY` | | |
 | JWT Signing Key | `API_SECRET_KEY` | | |
+| Account Token Secret | `PII_TOKEN_SECRET` | | |
 | Neo4j Password | `NEO4J_PASSWORD` | | |
 | PostgreSQL DSN | `DATABASE_URL` | | |
 | Redis URL | `REDIS_URL` | | |
 | Airflow Fernet Key | `AIRFLOW__CORE__FERNET_KEY` | | |
+| Airflow Session Key | `AIRFLOW__WEBSERVER__SECRET_KEY` | | |
+| Airflow Admin Password | `AIRFLOW_PASSWORD` | | |
 | Dashboard Admin Password | `DASHBOARD_ADMIN_PASSWORD` | | |
 
 ---

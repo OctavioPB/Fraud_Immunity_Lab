@@ -8,8 +8,7 @@
 
 // Server-side uses API_URL; client-side uses NEXT_PUBLIC_API_URL.
 const SERVER_BASE = process.env.API_URL ?? "http://localhost:8000";
-const CLIENT_BASE =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const CLIENT_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function base(): string {
   return typeof window === "undefined" ? SERVER_BASE : CLIENT_BASE;
@@ -37,6 +36,7 @@ export interface ImmunityScoreResponse {
   computed_at_ms: number;
   cache_hit: boolean;
   version: string;
+  demo: boolean;
 }
 
 export interface ScoreHistoryPoint {
@@ -69,6 +69,7 @@ export interface ScenarioCoverageResponse {
   coverage_fraction: number;
   attack_types: AttackTypeCoverage[];
   generated_at_ms: number;
+  demo: boolean;
 }
 
 export interface FraudRing {
@@ -91,7 +92,11 @@ export interface AlertEvent {
   attack_type: string;
   severity: "high" | "medium" | "low";
   risk_score: number;
-  account_token: string;
+  /** Null for alerts about a group, such as a fraud ring */
+  account_token: string | null;
+  member_count?: number;
+  /** Created by "Seed Demo Data", not by a detection */
+  demo?: boolean;
   detected_at_ms: number;
   synthetic: boolean;
   tenant_id: string;
@@ -122,10 +127,7 @@ export async function fetchScoreHistory(
   _tenantId: string = "default",
   token?: string
 ): Promise<ScoreHistoryResponse> {
-  return get<ScoreHistoryResponse>(
-    `/immunity-score/history?days=${days}`,
-    token
-  );
+  return get<ScoreHistoryResponse>(`/immunity-score/history?days=${days}`, token);
 }
 
 export async function fetchScenarioCoverage(
@@ -144,10 +146,10 @@ export async function fetchFraudRings(
 
 // ── WebSocket URL ──────────────────────────────────────────────────────────────
 
-export function alertsWsUrl(tenantId: string): string {
+export function alertsWsUrl(ticket: string): string {
   const apiUrl = CLIENT_BASE;
   const wsBase = apiUrl.replace(/^http/, "ws");
-  return `${wsBase}/ws/alerts?tenant_id=${encodeURIComponent(tenantId)}`;
+  return `${wsBase}/ws/alerts?ticket=${encodeURIComponent(ticket)}`;
 }
 
 // ── Health ─────────────────────────────────────────────────────────────────────

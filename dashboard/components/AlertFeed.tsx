@@ -2,15 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { alertsWsUrl } from "@/lib/api";
-import { getTenantId } from "@/lib/auth";
 import type { AlertEvent } from "@/lib/api";
 
 const MAX_ALERTS = 50;
 
-const SEVERITY_STYLE: Record<
-  string,
-  { bg: string; text: string; dot: string; label: string }
-> = {
+type FeedStatus = "connecting" | "connected" | "unavailable";
+
+const SEVERITY_STYLE: Record<string, { bg: string; text: string; dot: string; label: string }> = {
   high: {
     bg: "#FDEAEA",
     text: "#7A1020",
@@ -42,13 +40,14 @@ const ATTACK_LABELS: Record<string, string> = {
   first_party_fraud: "First-Party Fraud",
   mule_account: "Mule Account",
   friendly_fraud: "Friendly Fraud",
+  fraud_ring: "Fraud Ring",
 };
 
-function ConnectionBadge({ status }: { status: "connecting" | "connected" | "disconnected" }) {
+function ConnectionBadge({ status }: { status: FeedStatus }) {
   const styles = {
     connecting: { bg: "#FEF0E6", text: "#7A3800", dot: "#F07020", label: "Connecting…" },
     connected: { bg: "#E0F7EF", text: "#0D5C3A", dot: "#27B97C", label: "Live" },
-    disconnected: { bg: "#FDEAEA", text: "#7A1020", dot: "#E03448", label: "Disconnected" },
+    unavailable: { bg: "#FDEAEA", text: "#7A1020", dot: "#E03448", label: "Unavailable" },
   }[status];
 
   return (
@@ -73,9 +72,7 @@ function ConnectionBadge({ status }: { status: "connecting" | "connected" | "dis
           borderRadius: "50%",
           backgroundColor: styles.dot,
           flexShrink: 0,
-          ...(status === "connected"
-            ? { boxShadow: `0 0 0 2px rgba(39,185,124,0.3)` }
-            : {}),
+          ...(status === "connected" ? { boxShadow: `0 0 0 2px rgba(39,185,124,0.3)` } : {}),
         }}
       />
       {styles.label}
@@ -83,58 +80,76 @@ function ConnectionBadge({ status }: { status: "connecting" | "connected" | "dis
   );
 }
 
-export default function AlertFeed({ tenantId }: { tenantId: string }) {
+/** Time only for today; the feed also keeps older alerts, which need a date. */
+function formatTime(ms: number): string {
+  const date = new Date(ms);
+  const time = date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date().toDateString()) return time;
+  return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
+}
+
+async function fetchTicket(): Promise<string> {
+  const res = await fetch("/api/alerts/ticket", { method: "POST" });
+  if (!res.ok) throw new Error(`Ticket request failed: ${res.status}`);
+  return ((await res.json()) as { ticket: string }).ticket;
+}
+
+export default function AlertFeed() {
   const [alerts, setAlerts] = useState<AlertEvent[]>([]);
-  const [wsStatus, setWsStatus] = useState<
-    "connecting" | "connected" | "disconnected"
-  >("connecting");
-  const wsRef = useRef<WebSocket | null>(null);
+  const [wsStatus, setWsStatus] = useState<FeedStatus>("connecting");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // Prefer cookie-based tenantId to ensure client value is current
-    const tid = getTenantId() || tenantId;
-    const url = alertsWsUrl(tid);
-    let ws: WebSocket;
+    let ws: WebSocket | undefined;
     let reconnectTimer: ReturnType<typeof setTimeout>;
+    let stopped = false;
 
-    function connect() {
-      setWsStatus("connecting");
-      ws = new WebSocket(url);
-      wsRef.current = ws;
+    function retryLater() {
+      if (stopped) return;
+      setWsStatus("unavailable");
+      reconnectTimer = setTimeout(connect, 5000);
+    }
 
-      ws.onopen = () => setWsStatus("connected");
+    async function connect() {
+      let ticket: string;
+      try {
+        ticket = await fetchTicket();
+      } catch {
+        retryLater();
+        return;
+      }
+      if (stopped) return;
 
+      ws = new WebSocket(alertsWsUrl(ticket));
+      ws.onclose = retryLater;
       ws.onmessage = (ev) => {
         try {
-          const alert = JSON.parse(ev.data as string) as AlertEvent;
-          setAlerts((prev) => {
-            const next = [alert, ...prev];
-            return next.slice(0, MAX_ALERTS);
-          });
+          const message = JSON.parse(ev.data as string) as AlertEvent | { type: "ready" };
+          if ("type" in message) {
+            // Only now is the server connected to the alert store
+            setWsStatus("connected");
+            return;
+          }
+          // Recent alerts are sent again after a reconnect
+          setAlerts((prev) =>
+            prev.some((a) => a.alert_id === message.alert_id)
+              ? prev
+              : [message, ...prev].slice(0, MAX_ALERTS)
+          );
         } catch {
           // ignore malformed frames
         }
       };
-
-      ws.onclose = () => {
-        setWsStatus("disconnected");
-        // Reconnect after 5 s
-        reconnectTimer = setTimeout(connect, 5000);
-      };
-
-      ws.onerror = () => {
-        ws.close();
-      };
     }
 
-    connect();
+    void connect();
 
     return () => {
+      stopped = true;
       clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [tenantId]);
+  }, []);
 
   // Scroll to top when new alert arrives
   useEffect(() => {
@@ -198,8 +213,7 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
               lineHeight: 1.25,
             }}
           >
-            Real-Time{" "}
-            <em style={{ fontStyle: "italic" }}>Detections</em>
+            Real-Time <em style={{ fontStyle: "italic" }}>Detections</em>
           </h2>
           <p
             style={{
@@ -209,7 +223,7 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
               margin: 0,
             }}
           >
-            WebSocket stream · {alerts.length} events received
+            High-risk fraud rings · {alerts.length} {alerts.length === 1 ? "alert" : "alerts"}
           </p>
         </div>
 
@@ -259,9 +273,9 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
           >
             {wsStatus === "connecting"
               ? "Connecting to alert stream…"
-              : wsStatus === "disconnected"
-              ? "WebSocket disconnected — retrying in 5 s"
-              : "Waiting for detection events…"}
+              : wsStatus === "unavailable"
+                ? "The alert feed is unavailable right now. Retrying…"
+                : "No alerts yet. New ones appear here when they are detected."}
           </div>
         ) : (
           <div
@@ -378,11 +392,11 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
                       flexShrink: 0,
                     }}
                   >
-                    {alert.account_token}
+                    {alert.account_token ?? `${alert.member_count ?? 0} accounts`}
                   </span>
 
-                  {/* Synthetic tag */}
-                  {alert.synthetic && (
+                  {/* Demo alerts are synthetic too; "Demo" is the more precise label */}
+                  {(alert.demo || alert.synthetic) && (
                     <span
                       style={{
                         fontFamily: "var(--fb)",
@@ -390,14 +404,14 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
                         fontWeight: 700,
                         letterSpacing: "1.5px",
                         textTransform: "uppercase",
-                        color: "var(--primary)",
-                        backgroundColor: "var(--primary-10)",
+                        color: alert.demo ? "#7A3800" : "var(--primary)",
+                        backgroundColor: alert.demo ? "#FEF0E6" : "var(--primary-10)",
                         borderRadius: 4,
                         padding: "2px 6px",
                         flexShrink: 0,
                       }}
                     >
-                      Synthetic
+                      {alert.demo ? "Demo · Synthetic" : "Synthetic"}
                     </span>
                   )}
 
@@ -412,10 +426,7 @@ export default function AlertFeed({ tenantId }: { tenantId: string }) {
                       minWidth: 60,
                     }}
                   >
-                    {new Date(alert.detected_at_ms).toLocaleTimeString(
-                      "en-US",
-                      { hour: "2-digit", minute: "2-digit", second: "2-digit" }
-                    )}
+                    {formatTime(alert.detected_at_ms)}
                   </span>
                 </div>
               );

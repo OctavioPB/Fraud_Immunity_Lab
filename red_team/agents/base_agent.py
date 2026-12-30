@@ -8,6 +8,7 @@ Enforces (all non-negotiable):
   - Append-only audit record to synthetic_audit on every call (Hard Rule #7)
   - Rate limiting and cost budget cap per session
   - JSON Schema validation with up to 3 retry attempts
+  - No LLM calls in a dry run: agents return a marked placeholder scenario
 """
 
 import functools
@@ -16,12 +17,14 @@ import os
 import time
 import uuid
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from threading import Lock
-from typing import Any
+from typing import Any, ParamSpec, TypeVar
 
 import structlog
 from pydantic import BaseModel, Field
 
+from ingestion.dry_run import resolve_dry_run
 from red_team.agents.audit import AuditProducer, make_audit_record
 from red_team.agents.validators import validate_and_sanitize
 
@@ -31,7 +34,12 @@ _MAX_RETRIES = 3
 _AGENT_VERSION = "1.0.0"
 
 
+class BudgetExceededError(RuntimeError):
+    """The next LLM call would exceed the spending cap. Never retried."""
+
+
 # ── ScenarioConfig ────────────────────────────────────────────────────────────
+
 
 class ScenarioConfig(BaseModel):
     """Canonical output schema for every attacker agent. (Hard Rule #3 enforced)"""
@@ -49,13 +57,17 @@ class ScenarioConfig(BaseModel):
     origin: str = "red_team"
 
 
+P = ParamSpec("P")
+R = TypeVar("R")
+
 # ── Kill-switch decorator ─────────────────────────────────────────────────────
 
-def require_red_team_enabled(fn):  # type: ignore[no-untyped-def]
+
+def require_red_team_enabled(fn: Callable[P, R]) -> Callable[P, R]:
     """Blocks execution when RED_TEAM_ENABLED != 'true'. (Hard Rule #5)"""
 
     @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         if os.getenv("RED_TEAM_ENABLED", "false").lower() != "true":
             logger.warning("red_team_disabled_kill_switch", fn=fn.__qualname__)
             raise RuntimeError(
@@ -68,6 +80,7 @@ def require_red_team_enabled(fn):  # type: ignore[no-untyped-def]
 
 
 # ── Rate limiter ──────────────────────────────────────────────────────────────
+
 
 class _RateLimiter:
     """Token-bucket rate limiter for LLM API calls."""
@@ -88,6 +101,7 @@ class _RateLimiter:
 
 # ── Base agent ────────────────────────────────────────────────────────────────
 
+
 class BaseAgent(ABC):
     """
     Abstract attacker agent. Subclasses implement:
@@ -102,15 +116,22 @@ class BaseAgent(ABC):
         self,
         model: str | None = None,
         budget_usd: float | None = None,
+        dry_run: bool | None = None,
     ) -> None:
         self._model = model or os.getenv("OPENAI_AGENT_MODEL", "gpt-4o")
-        self._budget_usd = budget_usd or float(
-            os.getenv("AGENT_BUDGET_USD_PER_SESSION", "5.0")
+        # `is None`, not `or`: a budget of 0.0 is valid and blocks every call
+        self._budget_usd = (
+            budget_usd
+            if budget_usd is not None
+            else float(os.getenv("AGENT_BUDGET_USD_PER_SESSION", "5.0"))
         )
         self._total_cost_usd: float = 0.0
         self._call_count: int = 0
+        self._pii_detected = False
         self._rate_limiter = _RateLimiter(self._CALLS_PER_MINUTE)
-        self._audit = AuditProducer()
+        # DAGs pass is_dry_run(); otherwise the env var decides
+        self._dry_run = resolve_dry_run(dry_run)
+        self._audit = AuditProducer(dry_run=self._dry_run)
 
     # ── Subclass interface ────────────────────────────────────────────────────
 
@@ -130,11 +151,13 @@ class BaseAgent(ABC):
     @staticmethod
     def _estimate_cost(prompt_tokens: int, completion_tokens: int) -> float:
         # gpt-4o pricing (2025) — update when model changes
-        return (prompt_tokens / 1_000_000) * 2.50 + (completion_tokens / 1_000_000) * 10.00
+        return (prompt_tokens / 1_000_000) * 2.50 + (
+            completion_tokens / 1_000_000
+        ) * 10.00
 
     def _check_budget(self, projected_additional: float = 0.0) -> None:
         if self._total_cost_usd + projected_additional > self._budget_usd:
-            raise RuntimeError(
+            raise BudgetExceededError(
                 f"Budget cap exceeded: spent ${self._total_cost_usd:.4f} of "
                 f"${self._budget_usd:.2f} limit. "
                 "Increase AGENT_BUDGET_USD_PER_SESSION to continue."
@@ -148,7 +171,68 @@ class BaseAgent(ABC):
         Generate one validated fraud scenario. Retries up to 3 times on failure.
         Appends an audit record to synthetic_audit on EVERY attempt (pass or fail).
         Hard Rules #3, #4, #5, #7 are all enforced here.
+
+        A dry run makes no LLM call and returns a placeholder scenario.
         """
+        if self._dry_run:
+            return self._placeholder_scenario(**kwargs)
+        try:
+            return self._generate_with_llm(**kwargs)
+        finally:
+            # append() only queues; without this, records are lost when the task exits
+            self._audit.flush()
+
+    def _placeholder_scenario(
+        self,
+        *,
+        complexity: str = "high",
+        target_segment: str = "retail_banking",
+        evasion_tactics: list[str] | None = None,
+        **_: Any,
+    ) -> ScenarioConfig:
+        """Stand-in for LLM output, so a dry run can exercise the later steps."""
+        scenario = ScenarioConfig(
+            attack_type=self.attack_type,
+            complexity=complexity,
+            target_segment=target_segment,
+            evasion_tactics=evasion_tactics or ["dry_run_placeholder"],
+            transaction_pattern={"dry_run_placeholder": True},
+            expected_detection_signals=["dry_run_placeholder"],
+        )
+        self._append_audit(
+            scenario.scenario_id, cost=0.0, validation_passed=True, pii_detected=False
+        )
+        logger.info(
+            "scenario_placeholder_returned",
+            attack_type=scenario.attack_type,
+            scenario_id=scenario.scenario_id,
+            note="Dry run: no LLM call was made",
+        )
+        return scenario
+
+    def _append_audit(
+        self,
+        scenario_id: str,
+        *,
+        cost: float,
+        validation_passed: bool,
+        pii_detected: bool,
+    ) -> None:
+        self._pii_detected = pii_detected
+        self._audit.append(
+            make_audit_record(
+                scenario_id=scenario_id,
+                attack_type=self.attack_type,
+                agent_class=type(self).__name__,
+                agent_version=_AGENT_VERSION,
+                cost_usd=cost,
+                validation_passed=validation_passed,
+                pii_detected=pii_detected,
+                dry_run=self._dry_run,
+            )
+        )
+
+    def _generate_with_llm(self, **kwargs: Any) -> ScenarioConfig:
         import openai
 
         self._check_budget(projected_additional=0.002)  # rough pre-flight check
@@ -162,6 +246,9 @@ class BaseAgent(ABC):
             cost: float = 0.0
             validation_passed = False
             pii_detected = False
+
+            # Outside the try: retries also cost money and must respect the cap
+            self._check_budget(projected_additional=0.002)
 
             try:
                 messages = self._build_prompt(**kwargs)
@@ -199,16 +286,11 @@ class BaseAgent(ABC):
                 scenario = ScenarioConfig(**data)
 
                 # Hard Rule #7: audit record appended before any injection
-                self._audit.append(
-                    make_audit_record(
-                        scenario_id=scenario_id,
-                        attack_type=self.attack_type,
-                        agent_class=type(self).__name__,
-                        agent_version=_AGENT_VERSION,
-                        cost_usd=cost,
-                        validation_passed=True,
-                        pii_detected=pii_detected,
-                    )
+                self._append_audit(
+                    scenario_id,
+                    cost=cost,
+                    validation_passed=True,
+                    pii_detected=pii_detected,
                 )
 
                 logger.info(
@@ -224,16 +306,11 @@ class BaseAgent(ABC):
             except Exception as exc:
                 last_exc = exc
                 # Audit the failed attempt too (Hard Rule #7)
-                self._audit.append(
-                    make_audit_record(
-                        scenario_id=scenario_id,
-                        attack_type=self.attack_type,
-                        agent_class=type(self).__name__,
-                        agent_version=_AGENT_VERSION,
-                        cost_usd=cost,
-                        validation_passed=validation_passed,
-                        pii_detected=pii_detected,
-                    )
+                self._append_audit(
+                    scenario_id,
+                    cost=cost,
+                    validation_passed=validation_passed,
+                    pii_detected=pii_detected,
                 )
                 logger.warning(
                     "scenario_generation_attempt_failed",
@@ -242,7 +319,7 @@ class BaseAgent(ABC):
                     error=str(exc),
                 )
                 if attempt < _MAX_RETRIES:
-                    time.sleep(2 ** attempt)
+                    time.sleep(2**attempt)
 
         raise RuntimeError(
             f"generate_scenario exhausted {_MAX_RETRIES} retries"
@@ -269,10 +346,18 @@ class BaseAgent(ABC):
                 total=count,
             )
 
-        self._audit.flush()
         return results
 
     # ── Observability ─────────────────────────────────────────────────────────
+
+    @property
+    def dry_run(self) -> bool:
+        return self._dry_run
+
+    @property
+    def pii_detected(self) -> bool:
+        """Whether PII was found in, and removed from, the latest LLM output."""
+        return self._pii_detected
 
     @property
     def total_cost_usd(self) -> float:
@@ -288,7 +373,5 @@ class BaseAgent(ABC):
             "call_count": self._call_count,
             "total_cost_usd": round(self._total_cost_usd, 6),
             "budget_usd": self._budget_usd,
-            "budget_remaining_usd": round(
-                self._budget_usd - self._total_cost_usd, 6
-            ),
+            "budget_remaining_usd": round(self._budget_usd - self._total_cost_usd, 6),
         }

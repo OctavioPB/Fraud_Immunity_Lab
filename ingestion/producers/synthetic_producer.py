@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import structlog
-from confluent_kafka import Producer
+from confluent_kafka import KafkaError, Message, Producer
 
+from ingestion.dry_run import resolve_dry_run
 from ingestion.schemas.registry import SchemaRegistry, load_schema, serialize
 
 logger = structlog.get_logger(__name__)
@@ -44,7 +45,7 @@ _FAIL_REASONS = ["bad_password", "mfa_failed", "account_locked", "ip_blocked"]
 
 @dataclass
 class ProducerStats:
-    produced: int = 0
+    produced: int = 0  # confirmed by Kafka, so only final after a flush
     skipped_dry_run: int = 0
     errors: int = 0
 
@@ -58,9 +59,9 @@ class SyntheticProducer:
         producer.produce_transaction_burst(count=1000)
     """
 
-    def __init__(self) -> None:
+    def __init__(self, dry_run: bool | None = None) -> None:
         bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-        self._dry_run = os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").lower() == "true"
+        self._dry_run = resolve_dry_run(dry_run)
 
         self._tx_topic = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")
         self._login_topic = os.getenv("KAFKA_TOPIC_LOGINS", "logins")
@@ -111,7 +112,11 @@ class SyntheticProducer:
         return {
             "transaction_id": str(uuid.uuid4()),
             "account_id": account_id or self._new_account_id(),
-            "amount": amount or round(random.uniform(1.00, 9999.99), 2),
+            "amount": (
+                amount
+                if amount is not None
+                else round(random.uniform(1.00, 9999.99), 2)
+            ),
             "currency": random.choice(_CURRENCIES),
             "merchant_id": str(uuid.uuid4()),
             "timestamp": self._now_ms(),
@@ -156,16 +161,16 @@ class SyntheticProducer:
         event_type: str | None = None,
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        fingerprint = hashlib.sha256(
-            str(uuid.uuid4()).encode()
-        ).hexdigest()
+        fingerprint = hashlib.sha256(str(uuid.uuid4()).encode()).hexdigest()
         metadata = {**_SYNTHETIC_METADATA, **(extra_metadata or {})}
         return {
             "device_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, fingerprint)),
             "account_id": account_id or self._new_account_id(),
             "fingerprint": fingerprint,
             "os": random.choice(_OS_LIST),
-            "app_version": f"{random.randint(1,5)}.{random.randint(0,9)}.{random.randint(0,9)}",
+            "app_version": (
+                f"{random.randint(1,5)}.{random.randint(0,9)}.{random.randint(0,9)}"
+            ),
             "event_type": event_type or random.choice(_DEVICE_EVENT_TYPES),
             "timestamp": self._now_ms(),
             "metadata": metadata,
@@ -173,7 +178,9 @@ class SyntheticProducer:
 
     # ── Publishing ────────────────────────────────────────────────────────────
 
-    def _publish(self, topic: str, record: dict[str, Any], schema: Any, schema_id: int) -> None:
+    def _publish(
+        self, topic: str, record: dict[str, Any], schema: dict[str, Any], schema_id: int
+    ) -> None:
         if self._dry_run:
             logger.info(
                 "dry_run_skipped",
@@ -190,11 +197,18 @@ class SyntheticProducer:
                 topic,
                 value=payload,
                 key=record.get("account_id", "").encode(),
+                on_delivery=self._on_delivery,
             )
-            self._stats.produced += 1
         except Exception as exc:
             logger.error("produce_failed", topic=topic, error=str(exc))
             self._stats.errors += 1
+
+    def _on_delivery(self, err: KafkaError | None, msg: Message) -> None:
+        if err is None:
+            self._stats.produced += 1
+            return
+        self._stats.errors += 1
+        logger.error("event_delivery_failed", topic=msg.topic(), error=str(err))
 
     def produce_transaction(
         self,
@@ -203,8 +217,16 @@ class SyntheticProducer:
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         record = self.build_transaction(account_id, amount, extra_metadata)
-        self._publish(self._tx_topic, record, _TX_SCHEMA, getattr(self, "_tx_schema_id", 0))
+        self.publish_transaction(record)
         return record
+
+    def publish_transaction(self, record: dict[str, Any]) -> None:
+        """Publish a record from build_transaction(), exactly as it is."""
+        if record["metadata"].get("synthetic") != "true":
+            raise ValueError("Untagged transaction refused (Hard Rule #3)")
+        self._publish(
+            self._tx_topic, record, _TX_SCHEMA, getattr(self, "_tx_schema_id", 0)
+        )
 
     def produce_login(
         self,
@@ -213,7 +235,12 @@ class SyntheticProducer:
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         record = self.build_login(account_id, success, extra_metadata)
-        self._publish(self._login_topic, record, _LOGIN_SCHEMA, getattr(self, "_login_schema_id", 0))
+        self._publish(
+            self._login_topic,
+            record,
+            _LOGIN_SCHEMA,
+            getattr(self, "_login_schema_id", 0),
+        )
         return record
 
     def produce_device(
@@ -224,7 +251,10 @@ class SyntheticProducer:
     ) -> dict[str, Any]:
         record = self.build_device(account_id, event_type, extra_metadata)
         self._publish(
-            self._device_topic, record, _DEVICE_SCHEMA, getattr(self, "_device_schema_id", 0)
+            self._device_topic,
+            record,
+            _DEVICE_SCHEMA,
+            getattr(self, "_device_schema_id", 0),
         )
         return record
 
@@ -235,12 +265,19 @@ class SyntheticProducer:
         count: int = 1000,
         account_pool: list[str] | None = None,
     ) -> ProducerStats:
-        """Produce `count` synthetic transactions. Uses a shared account pool if provided."""
-        accounts = account_pool or [self._new_account_id() for _ in range(max(1, count // 10))]
+        """Produce `count` synthetic transactions, reusing an account pool if given."""
+        accounts = account_pool or [
+            self._new_account_id() for _ in range(max(1, count // 10))
+        ]
         for _ in range(count):
             self.produce_transaction(account_id=random.choice(accounts))
         self._flush()
-        logger.info("burst_complete", event_type="transaction", count=count, stats=self._stats.__dict__)
+        logger.info(
+            "burst_complete",
+            event_type="transaction",
+            count=count,
+            stats=self._stats.__dict__,
+        )
         return self._stats
 
     def produce_mixed_burst(
@@ -270,9 +307,18 @@ class SyntheticProducer:
         )
         return self._stats
 
+    def flush(self) -> None:
+        """Block until queued events are delivered. Call before the process exits."""
+        self._flush()
+
     def _flush(self) -> None:
-        if not self._dry_run:
-            self._producer.flush(timeout=30)
+        if self._dry_run:
+            return
+        # Longer than delivery.timeout.ms, so every event gets its delivery report
+        undelivered = self._producer.flush(timeout=35)
+        if undelivered:
+            self._stats.errors += undelivered
+            logger.error("synthetic_events_undelivered", count=undelivered)
 
     @property
     def stats(self) -> ProducerStats:

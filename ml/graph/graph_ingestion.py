@@ -17,26 +17,45 @@ and relationships they create.
 Hard Rule #4: account_id values are tokenized by PIITokenizer before writing.
 """
 
-import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from ml.graph.schema import GraphDB, _NEO4J_DATABASE
+from ingestion.schemas.models import DeviceEvent, LoginEvent, TransactionEvent
+from ingestion.schemas.registry import deserialize, load_schema
 from ml.embeddings.pii_tokenizer import PIITokenizer
+from ml.graph.schema import GraphDB
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
 _KAFKA_BOOTSTRAP: str = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 _TOPIC_TRANSACTIONS: str = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")
 _TOPIC_LOGINS: str = os.getenv("KAFKA_TOPIC_LOGINS", "logins")
+_TOPIC_DEVICES: str = os.getenv("KAFKA_TOPIC_DEVICES", "devices")
+_WRITE_ATTEMPTS: int = 3
 _CONSUMER_GROUP: str = os.getenv("KAFKA_CONSUMER_GROUP", "graph-ingestion-group")
 _BATCH_SIZE: int = int(os.getenv("GRAPH_INGESTION_BATCH_SIZE", "500"))
 _BATCH_PARALLELISM: int = int(os.getenv("GRAPH_INGESTION_PARALLELISM", "4"))
+
+# Topic → (Avro schema, validated model). Must match SyntheticProducer.
+_EVENT_TYPES: dict[str, tuple[dict[str, Any], Any]] = {
+    _TOPIC_TRANSACTIONS: (load_schema("transaction_event"), TransactionEvent),
+    _TOPIC_LOGINS: (load_schema("login_event"), LoginEvent),
+    _TOPIC_DEVICES: (load_schema("device_event"), DeviceEvent),
+}
+
+
+def decode_event(topic: str, raw: bytes) -> dict[str, Any]:
+    """Decode a Confluent-Avro message and validate it. Raises if malformed."""
+    schema, model = _EVENT_TYPES[topic]
+    return model(**deserialize(raw, schema)).model_dump()
 
 
 @dataclass
@@ -45,13 +64,14 @@ class IngestionStats:
 
     transactions_written: int = 0
     logins_written: int = 0
+    devices_written: int = 0
     errors: int = 0
     dlq_sent: int = 0
     started_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
 
     @property
     def total_written(self) -> int:
-        return self.transactions_written + self.logins_written
+        return self.transactions_written + self.logins_written + self.devices_written
 
     @property
     def elapsed_seconds(self) -> float:
@@ -72,9 +92,10 @@ class GraphIngestionConsumer:
     """
     Real-time Kafka consumer that writes events to Neo4j.
 
-    Subscribes to both `transactions` and `logins` topics.
-    Processes events one at a time; commits offset only after successful
-    Neo4j write. Malformed events go to the dead-letter topic.
+    Subscribes to the `transactions`, `logins` and `devices` topics.
+    A failed write is retried, then sent to the dead-letter topic. Malformed
+    events are only logged here: the validating consumers in
+    `ingestion/consumers/` own their dead-lettering, so each appears once.
 
     Multi-tenancy: each tenant gets its own Kafka consumer group
     (`{_CONSUMER_GROUP}_{tenant_id}`) so lag metrics and offset management
@@ -90,10 +111,11 @@ class GraphIngestionConsumer:
 
     _UPSERT_TX_QUERY = GraphDB.load_query("upsert_transaction.cypher")
     _UPSERT_LOGIN_QUERY = GraphDB.load_query("upsert_login.cypher")
+    _UPSERT_DEVICE_QUERY = GraphDB.load_query("upsert_device.cypher")
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         tokenizer: PIITokenizer | None = None,
         *,
         tenant_id: str = _DEFAULT_TENANT_ID,
@@ -109,7 +131,7 @@ class GraphIngestionConsumer:
 
     # ── Neo4j driver (lazy) ────────────────────────────────────────────────────
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver
@@ -126,10 +148,9 @@ class GraphIngestionConsumer:
         sender_token = self._tokenizer.tokenize(raw_account_id)
         # Receiver: use merchant as proxy receiver for card transactions;
         # for P2P use metadata.receiver_account_id if present.
-        raw_receiver = (
-            event.get("metadata", {}).get("receiver_account_id")
-            or event.get("merchant_id", "unknown")
-        )
+        raw_receiver = event.get("metadata", {}).get(
+            "receiver_account_id"
+        ) or event.get("merchant_id", "unknown")
         receiver_token = (
             self._tokenizer.tokenize(raw_receiver)
             if raw_receiver != event.get("merchant_id", "unknown")
@@ -167,24 +188,38 @@ class GraphIngestionConsumer:
         raw_account_id = event.get("account_id", "")
         account_token = self._tokenizer.tokenize(raw_account_id)
 
-        geo = event.get("geo") or {}
         metadata = event.get("metadata") or {}
         is_synthetic = (
-            metadata.get("synthetic") == "true"
-            or metadata.get("synthetic") is True
+            metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
         )
 
         return {
             "session_id": event.get("session_id", ""),
             "account_id": account_token,
-            "ip_address": event.get("ip_address", "0.0.0.0"),
-            "device_id": event.get("device_id", "unknown"),
+            "ip_address": event.get("ip_address", "0.0.0.0"),  # noqa: S104 - not a bind
+            # Login events carry no device. A shared placeholder would link every
+            # account to one device and look like collusion, so leave it empty.
+            "device_id": event.get("device_id"),
             "os": event.get("os", "unknown"),
             "app_version": event.get("app_version", "unknown"),
             "timestamp": int(event.get("timestamp", time.time() * 1000)),
             "success": bool(event.get("success", True)),
             "synthetic": is_synthetic,
             "origin": metadata.get("origin", "live"),
+            "segment": metadata.get("segment", "retail_banking"),
+            "tenant_id": self._tenant_id,
+        }
+
+    def _device_to_params(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Convert a DeviceEvent dict to Neo4j parameters (Hard Rules #3 and #4)."""
+        metadata = event.get("metadata") or {}
+        return {
+            "account_id": self._tokenizer.tokenize(event["account_id"]),
+            "device_id": event["device_id"],
+            "os": event.get("os", "unknown"),
+            "app_version": event.get("app_version", "unknown"),
+            "timestamp": int(event["timestamp"]),
+            "synthetic": metadata.get("synthetic") in ("true", True),
             "segment": metadata.get("segment", "retail_banking"),
             "tenant_id": self._tenant_id,
         }
@@ -251,6 +286,47 @@ class GraphIngestionConsumer:
             self._stats.errors += 1
             return False
 
+    def write_device(self, event: dict[str, Any]) -> bool:
+        """
+        Write one DeviceEvent to Neo4j.
+
+        Returns:
+            True on success, False on error.
+        """
+        try:
+            params = self._device_to_params(event)
+            if self._dry_run:
+                log.info(
+                    "graph_write_dry_run",
+                    event_type="device",
+                    device_id=params["device_id"],
+                )
+            else:
+                GraphDB.run_query(self._get_driver(), self._UPSERT_DEVICE_QUERY, params)
+            self._stats.devices_written += 1
+            return True
+        except Exception as exc:
+            log.error(
+                "graph_device_write_failed",
+                device_id=event.get("device_id", "unknown"),
+                error=str(exc),
+            )
+            self._stats.errors += 1
+            return False
+
+    def _write_with_retry(self, topic: str, event: dict[str, Any]) -> bool:
+        write = {
+            _TOPIC_TRANSACTIONS: self.write_transaction,
+            _TOPIC_LOGINS: self.write_login,
+            _TOPIC_DEVICES: self.write_device,
+        }[topic]
+        for attempt in range(1, _WRITE_ATTEMPTS + 1):
+            if write(event):
+                return True
+            if attempt < _WRITE_ATTEMPTS:
+                time.sleep(2**attempt)
+        return False
+
     # ── Kafka consumer loop ────────────────────────────────────────────────────
 
     def run(self, max_messages: int | None = None) -> IngestionStats:
@@ -265,9 +341,15 @@ class GraphIngestionConsumer:
             IngestionStats accumulated during the run.
         """
         try:
-            from confluent_kafka import Consumer, KafkaError  # type: ignore[import]
-        except ImportError:
-            raise RuntimeError("confluent-kafka not installed.")
+            from confluent_kafka import Consumer, Producer  # type: ignore[import]
+
+            from ingestion.consumers.base_consumer import (
+                dead_letter_payload,
+                dead_letter_topic,
+                is_retriable_poll_error,
+            )
+        except ImportError as exc:
+            raise RuntimeError("confluent-kafka not installed.") from exc
 
         consumer = Consumer(
             {
@@ -275,13 +357,16 @@ class GraphIngestionConsumer:
                 "group.id": self._consumer_group,
                 "auto.offset.reset": "earliest",
                 "enable.auto.commit": False,
+                "topic.metadata.refresh.interval.ms": 10_000,
             }
         )
-        consumer.subscribe([_TOPIC_TRANSACTIONS, _TOPIC_LOGINS])
+        dlq_producer = Producer({"bootstrap.servers": _KAFKA_BOOTSTRAP})
+        topics = list(_EVENT_TYPES)
+        consumer.subscribe(topics)
 
         log.info(
             "graph_ingestion_started",
-            topics=[_TOPIC_TRANSACTIONS, _TOPIC_LOGINS],
+            topics=topics,
             consumer_group=self._consumer_group,
             tenant_id=self._tenant_id,
             dry_run=self._dry_run,
@@ -297,35 +382,31 @@ class GraphIngestionConsumer:
                 if msg is None:
                     continue
                 if msg.error():
-                    if msg.error().code() == KafkaError._PARTITION_EOF:
+                    if is_retriable_poll_error(msg.error().code()):
                         continue
                     log.error("kafka_error", error=str(msg.error()))
                     continue
 
+                raw = msg.value()
+                topic = msg.topic()
                 try:
-                    event = json.loads(msg.value().decode("utf-8"))
-                    topic = msg.topic()
-
-                    if topic == _TOPIC_TRANSACTIONS:
-                        success = self.write_transaction(event)
-                    elif topic == _TOPIC_LOGINS:
-                        success = self.write_login(event)
-                    else:
-                        success = True  # unknown topic — skip, commit
-
-                    if success:
-                        consumer.commit(asynchronous=False)
-                        processed += 1
-                    else:
-                        self._stats.errors += 1
-
-                except json.JSONDecodeError as exc:
-                    log.error("graph_ingestion_decode_error", error=str(exc))
-                    self._stats.errors += 1
-                    consumer.commit(asynchronous=False)  # skip malformed
+                    event = decode_event(topic, raw)
                 except Exception as exc:
-                    log.error("graph_ingestion_unexpected_error", error=str(exc))
+                    log.error(
+                        "graph_ingestion_decode_error", topic=topic, error=str(exc)
+                    )
                     self._stats.errors += 1
+                else:
+                    if not self._write_with_retry(topic, event):
+                        dlq_producer.produce(
+                            dead_letter_topic(topic),
+                            value=dead_letter_payload(raw, "graph write failed"),
+                        )
+                        dlq_producer.flush(timeout=10)
+                        self._stats.dlq_sent += 1
+
+                consumer.commit(message=msg, asynchronous=False)
+                processed += 1
 
         except KeyboardInterrupt:
             log.info("graph_ingestion_stopped", **vars(self._stats))
@@ -355,26 +436,29 @@ class BatchBackfillLoader:
         batch_size: Number of rows per UNWIND call (default 500).
         parallelism: Number of concurrent segment threads (default 4).
         dry_run: If True, validates data but does not write to Neo4j.
+        tenant_id: Tenant that owns the loaded data.
     """
 
     _BATCH_QUERY = GraphDB.load_query("batch_upsert_transactions.cypher")
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         tokenizer: PIITokenizer | None = None,
         *,
         batch_size: int = _BATCH_SIZE,
         parallelism: int = _BATCH_PARALLELISM,
         dry_run: bool = False,
+        tenant_id: str = "default",
     ) -> None:
         self._driver = driver
         self._tokenizer = tokenizer or PIITokenizer()
         self._batch_size = batch_size
         self._parallelism = parallelism
+        self._tenant_id = tenant_id
         self._dry_run = dry_run
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver
@@ -384,13 +468,17 @@ class BatchBackfillLoader:
         raw_account_id = event.get("account_id", "")
         sender_token = self._tokenizer.tokenize(raw_account_id)
         metadata = event.get("metadata") or {}
-        raw_receiver = metadata.get("receiver_account_id") or event.get("merchant_id", "unknown")
+        raw_receiver = metadata.get("receiver_account_id") or event.get(
+            "merchant_id", "unknown"
+        )
         receiver_token = (
             self._tokenizer.tokenize(raw_receiver)
             if metadata.get("receiver_account_id")
             else f"merchant_{raw_receiver}"
         )
-        is_synthetic = metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
+        is_synthetic = (
+            metadata.get("synthetic") == "true" or metadata.get("synthetic") is True
+        )
 
         return {
             "transaction_id": event.get("transaction_id", ""),
@@ -404,6 +492,7 @@ class BatchBackfillLoader:
             "synthetic": is_synthetic,
             "origin": metadata.get("origin", "live"),
             "segment": metadata.get("segment", "retail_banking"),
+            "tenant_id": self._tenant_id,
         }
 
     def _write_batch(self, rows: list[dict[str, Any]]) -> int:
@@ -506,7 +595,12 @@ class BatchBackfillLoader:
                         error=str(exc),
                     )
                     results.append(
-                        {"segment": segment, "total_rows": 0, "batches_written": 0, "errors": -1}
+                        {
+                            "segment": segment,
+                            "total_rows": 0,
+                            "batches_written": 0,
+                            "errors": -1,
+                        }
                     )
 
         elapsed_ms = int(time.time() * 1000) - start_ms
@@ -523,7 +617,10 @@ class BatchBackfillLoader:
             "per_segment": results,
         }
 
-        log.info("backfill_complete", **{k: v for k, v in summary.items() if k != "per_segment"})
+        log.info(
+            "backfill_complete",
+            **{k: v for k, v in summary.items() if k != "per_segment"},
+        )
 
         if self._driver:
             self._driver.close()

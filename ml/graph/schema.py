@@ -19,9 +19,12 @@ Usage:
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
@@ -35,6 +38,7 @@ _NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
 # ── Node label constants ───────────────────────────────────────────────────────
 
+
 class NodeLabel:
     ACCOUNT = "Account"
     TRANSACTION = "Transaction"
@@ -46,6 +50,7 @@ class NodeLabel:
 
 # ── Relationship type constants ────────────────────────────────────────────────
 
+
 class RelType:
     SENT_TO = "SENT_TO"
     LOGGED_IN_FROM = "LOGGED_IN_FROM"
@@ -55,6 +60,7 @@ class RelType:
 
 
 # ── Driver management ──────────────────────────────────────────────────────────
+
 
 class GraphDB:
     """
@@ -70,7 +76,7 @@ class GraphDB:
         uri: str | None = None,
         user: str | None = None,
         password: str | None = None,
-    ) -> Any:
+    ) -> "Driver":
         """
         Create and return a Neo4j driver instance.
 
@@ -84,10 +90,10 @@ class GraphDB:
         """
         try:
             from neo4j import GraphDatabase  # type: ignore[import]
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "neo4j driver not installed. Run: pip install neo4j"
-            )
+            ) from exc
 
         driver = GraphDatabase.driver(
             uri or _NEO4J_URI,
@@ -96,7 +102,7 @@ class GraphDB:
         return driver
 
     @classmethod
-    def apply_constraints(cls, driver: Any, database: str | None = None) -> None:
+    def apply_constraints(cls, driver: "Driver", database: str | None = None) -> None:
         """
         Apply all constraints and indexes from queries/constraints.cypher.
 
@@ -124,7 +130,7 @@ class GraphDB:
         )
 
     @classmethod
-    def verify_connectivity(cls, driver: Any) -> bool:
+    def verify_connectivity(cls, driver: "Driver") -> bool:
         """
         Verify Neo4j connectivity by running a trivial query.
 
@@ -157,7 +163,7 @@ class GraphDB:
     @classmethod
     def run_query(
         cls,
-        driver: Any,
+        driver: "Driver",
         query: str,
         parameters: dict[str, Any] | None = None,
         *,
@@ -183,6 +189,7 @@ class GraphDB:
 
 # ── Cypher file parser ─────────────────────────────────────────────────────────
 
+
 def _parse_cypher_file(path: Path) -> list[str]:
     """
     Parse a .cypher file into individual statements.
@@ -193,7 +200,8 @@ def _parse_cypher_file(path: Path) -> list[str]:
     raw = path.read_text(encoding="utf-8")
     # Strip single-line comments
     lines = [
-        line for line in raw.splitlines()
+        line
+        for line in raw.splitlines()
         if not line.strip().startswith("//") and line.strip()
     ]
     joined = "\n".join(lines)

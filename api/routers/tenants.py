@@ -8,15 +8,24 @@ GET    /tenants/{tenant_id}  Get a single tenant record
 DELETE /tenants/{tenant_id}  Soft-delete (deactivate) a tenant
 GET    /tenants/{tenant_id}/spend  Per-tenant LLM spend summary
 GET    /tenants/{tenant_id}/budget-alert  Check 80% budget threshold
+
+Every endpoint requires administrator access, because each can reach any tenant.
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.schemas.tenants import TenantCreateRequest, TenantResponse, TenantProvisioningStatus
-from api.services.tenant_provisioner import TenantProvisioner
+from api.middleware.auth import require_admin
+from api.schemas.tenants import (
+    TenantCreateRequest,
+    TenantProvisioningStatus,
+    TenantResponse,
+)
 from api.services.cost_tracker import CostTracker
+from api.services.tenant_provisioner import TenantProvisioner
 
-router = APIRouter(prefix="/tenants", tags=["tenants"])
+router = APIRouter(
+    prefix="/tenants", tags=["tenants"], dependencies=[Depends(require_admin)]
+)
 
 _provisioner = TenantProvisioner()
 _cost_tracker = CostTracker()

@@ -11,9 +11,9 @@ import unittest.mock as mock
 import pytest
 
 from ml.graph.community_detection import (
+    _ALERT_THRESHOLD,
     CommunityDetector,
     FraudRing,
-    _ALERT_THRESHOLD,
     _compute_risk_score,
     _derive_ring_id,
 )
@@ -30,10 +30,13 @@ class TestDerivRingId:
         assert _derive_ring_id(ids_a) == _derive_ring_id(ids_b)
 
     def test_different_members_different_ids(self) -> None:
-        assert _derive_ring_id(["tok_1", "tok_2"]) != _derive_ring_id(["tok_3", "tok_4"])
+        assert _derive_ring_id(["tok_1", "tok_2"]) != _derive_ring_id(
+            ["tok_3", "tok_4"]
+        )
 
     def test_returns_valid_uuid_format(self) -> None:
         import re
+
         ring_id = _derive_ring_id(["tok_a", "tok_b"])
         assert re.match(
             r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -118,8 +121,15 @@ class TestFraudRing:
         ring = self._make_ring()
         d = ring.to_dict()
         for key in (
-            "ring_id", "community_id", "member_account_ids", "member_count",
-            "risk_score", "signals", "total_flow", "synthetic", "detected_at_ms",
+            "ring_id",
+            "community_id",
+            "member_account_ids",
+            "member_count",
+            "risk_score",
+            "signals",
+            "total_flow",
+            "synthetic",
+            "detected_at_ms",
         ):
             assert key in d, f"Missing key: {key}"
 
@@ -175,12 +185,20 @@ class TestCommunityDetector:
     def test_detect_returns_summary_dict(self) -> None:
         detector = self._make_detector()
 
-        with mock.patch.object(detector, "_project_graph", return_value={}), \
-             mock.patch.object(detector, "_run_louvain", return_value=self._mock_communities()), \
-             mock.patch.object(
-                 detector, "_fetch_cluster_signals", return_value=self._mock_signals_laundering()
-             ), \
-             mock.patch.object(detector, "_drop_graph"):
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
+            mock.patch.object(
+                detector, "_run_louvain", return_value=self._mock_communities()
+            ),
+            mock.patch.object(
+                detector,
+                "_fetch_cluster_signals",
+                return_value=self._mock_signals_laundering(),
+            ),
+            mock.patch.object(detector, "_drop_graph"),
+        ):
             result = detector.detect()
 
         assert "rings_detected" in result
@@ -191,12 +209,18 @@ class TestCommunityDetector:
         detector = self._make_detector()
         communities = self._mock_communities()  # cluster 2 has only 2 members
 
-        with mock.patch.object(detector, "_project_graph", return_value={}), \
-             mock.patch.object(detector, "_run_louvain", return_value=communities), \
-             mock.patch.object(
-                 detector, "_fetch_cluster_signals", return_value=self._mock_signals_laundering()
-             ), \
-             mock.patch.object(detector, "_drop_graph"):
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
+            mock.patch.object(detector, "_run_louvain", return_value=communities),
+            mock.patch.object(
+                detector,
+                "_fetch_cluster_signals",
+                return_value=self._mock_signals_laundering(),
+            ),
+            mock.patch.object(detector, "_drop_graph"),
+        ):
             result = detector.detect(min_cluster_size=3)
 
         # Only cluster 1 (size 4) should be evaluated
@@ -205,15 +229,28 @@ class TestCommunityDetector:
     def test_detect_skips_clusters_with_no_signals(self) -> None:
         detector = self._make_detector()
 
-        with mock.patch.object(detector, "_project_graph", return_value={}), \
-             mock.patch.object(
-                 detector, "_run_louvain",
-                 return_value=[{"community_id": 1, "member_account_ids": ["tok_a","tok_b","tok_c"], "member_count": 3}],
-             ), \
-             mock.patch.object(
-                 detector, "_fetch_cluster_signals", return_value=self._mock_signals_clean()
-             ), \
-             mock.patch.object(detector, "_drop_graph"):
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
+            mock.patch.object(
+                detector,
+                "_run_louvain",
+                return_value=[
+                    {
+                        "community_id": 1,
+                        "member_account_ids": ["tok_a", "tok_b", "tok_c"],
+                        "member_count": 3,
+                    }
+                ],
+            ),
+            mock.patch.object(
+                detector,
+                "_fetch_cluster_signals",
+                return_value=self._mock_signals_clean(),
+            ),
+            mock.patch.object(detector, "_drop_graph"),
+        ):
             result = detector.detect()
 
         assert result["rings_detected"] == 0
@@ -221,16 +258,29 @@ class TestCommunityDetector:
     def test_dry_run_does_not_persist(self) -> None:
         detector = self._make_detector(dry_run=True)
 
-        with mock.patch.object(detector, "_project_graph", return_value={}), \
-             mock.patch.object(
-                 detector, "_run_louvain",
-                 return_value=[{"community_id": 1, "member_account_ids": ["tok_a","tok_b","tok_c","tok_d"], "member_count": 4}],
-             ), \
-             mock.patch.object(
-                 detector, "_fetch_cluster_signals", return_value=self._mock_signals_laundering()
-             ), \
-             mock.patch.object(detector, "_persist_fraud_ring") as mock_persist, \
-             mock.patch.object(detector, "_drop_graph"):
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
+            mock.patch.object(
+                detector,
+                "_run_louvain",
+                return_value=[
+                    {
+                        "community_id": 1,
+                        "member_account_ids": ["tok_a", "tok_b", "tok_c", "tok_d"],
+                        "member_count": 4,
+                    }
+                ],
+            ),
+            mock.patch.object(
+                detector,
+                "_fetch_cluster_signals",
+                return_value=self._mock_signals_laundering(),
+            ),
+            mock.patch.object(detector, "_persist_fraud_ring") as mock_persist,
+            mock.patch.object(detector, "_drop_graph"),
+        ):
             detector.detect()
 
         mock_persist.assert_not_called()
@@ -242,17 +292,28 @@ class TestCommunityDetector:
         high_risk_signals["unidirectional_ratio"] = 1.0
         high_risk_signals["shared_ip_count"] = 5
 
-        with mock.patch.object(detector, "_project_graph", return_value={}), \
-             mock.patch.object(
-                 detector, "_run_louvain",
-                 return_value=[{"community_id": 1, "member_account_ids": ["tok_a","tok_b","tok_c","tok_d"], "member_count": 4}],
-             ), \
-             mock.patch.object(
-                 detector, "_fetch_cluster_signals", return_value=high_risk_signals
-             ), \
-             mock.patch.object(detector, "_persist_fraud_ring"), \
-             mock.patch.object(detector, "_publish_alert") as mock_alert, \
-             mock.patch.object(detector, "_drop_graph"):
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 6}
+            ),
+            mock.patch.object(
+                detector,
+                "_run_louvain",
+                return_value=[
+                    {
+                        "community_id": 1,
+                        "member_account_ids": ["tok_a", "tok_b", "tok_c", "tok_d"],
+                        "member_count": 4,
+                    }
+                ],
+            ),
+            mock.patch.object(
+                detector, "_fetch_cluster_signals", return_value=high_risk_signals
+            ),
+            mock.patch.object(detector, "_persist_fraud_ring"),
+            mock.patch.object(detector, "_publish_alert") as mock_alert,
+            mock.patch.object(detector, "_drop_graph"),
+        ):
             result = detector.detect()
 
         mock_alert.assert_called_once()
@@ -272,10 +333,49 @@ class TestCommunityDetector:
         tokens = ["tok_a", "tok_b", "tok_c", "tok_d"]
 
         with mock.patch.object(
-            detector, "_fetch_cluster_signals", return_value=self._mock_signals_laundering()
+            detector,
+            "_fetch_cluster_signals",
+            return_value=self._mock_signals_laundering(),
         ):
             result = detector.detect_for_scenario("sid-002", tokens)
 
         assert result["ring_detected"] is True
         assert result["risk_score"] > 0
         assert "ring_id" in result
+
+    def test_detect_for_scenario_queries_the_given_tenant(self) -> None:
+        """Only the database is replaced, so a wrong internal call is caught."""
+        detector = CommunityDetector(driver=mock.MagicMock(), dry_run=True)
+        with mock.patch(
+            "ml.graph.community_detection.GraphDB.run_query",
+            return_value=[self._mock_signals_laundering()],
+        ) as run_query:
+            result = detector.detect_for_scenario(
+                "sid-003", ["tok_a", "tok_b", "tok_c"], tenant_id="acme"
+            )
+
+        assert result["ring_detected"] is True
+        assert run_query.call_args.args[2]["tenant_id"] == "acme"
+
+    def test_no_recent_transfers_means_no_rings(self) -> None:
+        detector = CommunityDetector(driver=mock.MagicMock(), dry_run=True)
+        with mock.patch(
+            "ml.graph.community_detection.GraphDB.run_query",
+            return_value=[{"graphName": None}],
+        ):
+            assert detector.detect()["rings_detected"] == 0
+
+    def test_failure_is_raised_and_the_projection_is_dropped(self) -> None:
+        detector = self._make_detector()
+        with (
+            mock.patch.object(
+                detector, "_project_graph", return_value={"nodeCount": 3}
+            ),
+            mock.patch.object(
+                detector, "_run_louvain", side_effect=RuntimeError("gds")
+            ),
+            mock.patch.object(detector, "_drop_graph") as drop,
+            pytest.raises(RuntimeError, match="gds"),
+        ):
+            detector.detect()
+        assert drop.call_count == 2  # before projecting and after the failure

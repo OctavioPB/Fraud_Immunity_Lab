@@ -5,27 +5,31 @@ import type { FraudRing } from "@/lib/api";
 
 interface Props {
   rings: FraudRing[];
+  /** False when the API could not be reached, which is not the same as "no rings" */
+  available: boolean;
 }
 
 const CANVAS_W = 900;
-const CANVAS_H = 420;
+const CANVAS_MIN_H = 420;
+// Tall enough for a ring to surround its score label
+const ROW_MIN_H = 150;
 const RING_PADDING = 80;
 
 function ringColor(score: number): string {
   if (score >= 0.85) return "#E03448";
-  if (score >= 0.70) return "#F07020";
+  if (score >= 0.7) return "#F07020";
   return "#27B97C";
 }
 
 function ringBg(score: number): string {
   if (score >= 0.85) return "#FDEAEA";
-  if (score >= 0.70) return "#FEF0E6";
+  if (score >= 0.7) return "#FEF0E6";
   return "#E0F7EF";
 }
 
 function ringText(score: number): string {
   if (score >= 0.85) return "#7A1020";
-  if (score >= 0.70) return "#7A3800";
+  if (score >= 0.7) return "#7A3800";
   return "#0D5C3A";
 }
 
@@ -47,17 +51,20 @@ function computeLayout(rings: FraudRing[]): {
   nodes: NodePos[];
   edges: EdgePos[];
   centers: { cx: number; cy: number; ring: FraudRing }[];
+  height: number;
 } {
   const nodes: NodePos[] = [];
   const edges: EdgePos[] = [];
   const centers: { cx: number; cy: number; ring: FraudRing }[] = [];
 
-  if (rings.length === 0) return { nodes, edges, centers };
+  if (rings.length === 0) return { nodes, edges, centers, height: CANVAS_MIN_H };
 
-  const cols = Math.min(rings.length, 3);
+  const cols = Math.min(rings.length, rings.length <= 6 ? 3 : 5);
   const rows = Math.ceil(rings.length / cols);
   const cellW = (CANVAS_W - RING_PADDING * 2) / cols;
-  const cellH = (CANVAS_H - RING_PADDING * 2) / rows;
+  // The chart grows with the number of rows instead of shrinking the rings
+  const height = Math.max(CANVAS_MIN_H, RING_PADDING * 2 + rows * ROW_MIN_H);
+  const cellH = (height - RING_PADDING * 2) / rows;
 
   rings.forEach((ring, ri) => {
     const col = ri % cols;
@@ -67,10 +74,7 @@ function computeLayout(rings: FraudRing[]): {
     centers.push({ cx, cy, ring });
 
     const memberCount = ring.member_ids.length;
-    const radius = Math.min(
-      Math.max(20 + memberCount * 8, 36),
-      Math.min(cellW, cellH) / 2 - 16
-    );
+    const radius = Math.min(Math.max(20 + memberCount * 8, 36), Math.min(cellW, cellH) / 2 - 16);
 
     const ringNodes: NodePos[] = ring.member_ids.map((id, mi) => {
       const angle = (mi / memberCount) * 2 * Math.PI - Math.PI / 2;
@@ -105,15 +109,12 @@ function computeLayout(rings: FraudRing[]): {
     }
   });
 
-  return { nodes, edges, centers };
+  return { nodes, edges, centers, height };
 }
 
-export default function FraudRingVisualizer({ rings }: Props) {
+export default function FraudRingVisualizer({ rings, available }: Props) {
   const [selectedRing, setSelectedRing] = useState<FraudRing | null>(null);
-  const { nodes, edges, centers } = useMemo(
-    () => computeLayout(rings),
-    [rings]
-  );
+  const { nodes, edges, centers, height } = useMemo(() => computeLayout(rings), [rings]);
 
   const SIGNAL_LABELS: Record<string, string> = {
     unidirectional_flow: "Unidirectional Flow",
@@ -177,8 +178,7 @@ export default function FraudRingVisualizer({ rings }: Props) {
               lineHeight: 1.25,
             }}
           >
-            Fraud Ring{" "}
-            <em style={{ fontStyle: "italic" }}>Visualizer</em>
+            Fraud Ring <em style={{ fontStyle: "italic" }}>Visualizer</em>
           </h2>
           <p
             style={{
@@ -188,8 +188,7 @@ export default function FraudRingVisualizer({ rings }: Props) {
               margin: 0,
             }}
           >
-            Community clusters detected via Louvain algorithm. Click a ring to
-            inspect signals.
+            Community clusters detected via Louvain algorithm. Click a ring to inspect signals.
           </p>
         </div>
 
@@ -200,10 +199,7 @@ export default function FraudRingVisualizer({ rings }: Props) {
             { color: "#F07020", label: "Warning ≥0.70" },
             { color: "#27B97C", label: "Low <0.70" },
           ].map(({ color, label }) => (
-            <div
-              key={label}
-              style={{ display: "flex", alignItems: "center", gap: 6 }}
-            >
+            <div key={label} style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <div
                 style={{
                   width: 10,
@@ -259,11 +255,11 @@ export default function FraudRingVisualizer({ rings }: Props) {
                 color: "var(--mid)",
               }}
             >
-              No fraud rings detected in this period.
+              {available ? "No fraud rings detected." : "Fraud ring data is unavailable right now."}
             </div>
           ) : (
             <svg
-              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+              viewBox={`0 0 ${CANVAS_W} ${height}`}
               width="100%"
               style={{ display: "block" }}
               aria-label={`Fraud ring network: ${rings.length} rings, ${nodes.length} accounts`}
@@ -294,21 +290,14 @@ export default function FraudRingVisualizer({ rings }: Props) {
                 <g
                   key={ring.ring_id}
                   onClick={() =>
-                    setSelectedRing(
-                      selectedRing?.ring_id === ring.ring_id ? null : ring
-                    )
+                    setSelectedRing(selectedRing?.ring_id === ring.ring_id ? null : ring)
                   }
                   style={{ cursor: "pointer" }}
                   role="button"
                   aria-label={`Ring risk ${Math.round(ring.risk_score * 100)}%`}
                 >
                   {/* Click target */}
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={40}
-                    fill="transparent"
-                  />
+                  <circle cx={cx} cy={cy} r={40} fill="transparent" />
                   {/* Score label */}
                   <text
                     x={cx}
@@ -339,11 +328,11 @@ export default function FraudRingVisualizer({ rings }: Props) {
               ))}
 
               {/* Nodes */}
-              {nodes.map((n) => {
+              {nodes.map((n, i) => {
                 const isHigh = n.ringScore >= 0.85;
                 return (
                   <circle
-                    key={n.id}
+                    key={i} // an account can belong to several rings
                     cx={n.x}
                     cy={n.y}
                     r={5}
@@ -429,10 +418,12 @@ export default function FraudRingVisualizer({ rings }: Props) {
               <Row label="Members" value={`${selectedRing.member_ids.length} accounts`} />
               <Row
                 label="Detected"
-                value={new Date(selectedRing.detected_at_ms).toLocaleString(
-                  "en-US",
-                  { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
-                )}
+                value={new Date(selectedRing.detected_at_ms).toLocaleString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
               />
               <Row
                 label="Origin"
@@ -509,23 +500,15 @@ export default function FraudRingVisualizer({ rings }: Props) {
           {rings.map((ring) => (
             <button
               key={ring.ring_id}
-              onClick={() =>
-                setSelectedRing(
-                  selectedRing?.ring_id === ring.ring_id ? null : ring
-                )
-              }
+              onClick={() => setSelectedRing(selectedRing?.ring_id === ring.ring_id ? null : ring)}
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
                 backgroundColor:
-                  selectedRing?.ring_id === ring.ring_id
-                    ? "var(--primary-10)"
-                    : "var(--white)",
+                  selectedRing?.ring_id === ring.ring_id ? "var(--primary-10)" : "var(--white)",
                 border: `1px solid ${
-                  selectedRing?.ring_id === ring.ring_id
-                    ? "var(--primary-30)"
-                    : "var(--primary-10)"
+                  selectedRing?.ring_id === ring.ring_id ? "var(--primary-30)" : "var(--primary-10)"
                 }`,
                 borderRadius: 8,
                 padding: "8px 14px",
@@ -545,8 +528,7 @@ export default function FraudRingVisualizer({ rings }: Props) {
                   flexShrink: 0,
                 }}
               />
-              {ring.member_ids.length} accounts ·{" "}
-              {Math.round(ring.risk_score * 100)}% risk
+              {ring.member_ids.length} accounts · {Math.round(ring.risk_score * 100)}% risk
             </button>
           ))}
         </div>

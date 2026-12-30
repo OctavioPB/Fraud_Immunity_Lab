@@ -10,8 +10,9 @@
 //   $synthetic        bool          true if members are from a red-team injection
 //   $detected_at_ms   int           epoch ms when this ring was detected
 //   $dag_run_id       string        Airflow DAG run ID for traceability
+//   $tenant_id        string        tenant that owns the ring and its members
 
-MERGE (ring:FraudRing {ring_id: $ring_id})
+MERGE (ring:FraudRing {ring_id: $ring_id, tenant_id: $tenant_id})
   ON CREATE SET
     ring.community_id  = $community_id,
     ring.risk_score    = $risk_score,
@@ -30,7 +31,7 @@ MERGE (ring:FraudRing {ring_id: $ring_id})
 
 WITH ring
 UNWIND $member_ids AS member_id
-  MATCH (a:Account {account_id: member_id})
+  MATCH (a:Account {account_id: member_id, tenant_id: $tenant_id})
   MERGE (ring)-[:INCLUDES]->(a)
 
 RETURN ring.ring_id AS ring_id, ring.risk_score AS risk_score

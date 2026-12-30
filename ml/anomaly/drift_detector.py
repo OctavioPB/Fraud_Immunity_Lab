@@ -7,7 +7,8 @@ user's clean baseline profile stored in Pinecone.
 
 Two-stage detection:
   1. Cosine distance from the user's `clean-profiles` vector (personal baseline).
-  2. Nearest-neighbor similarity to `suspicious-profiles` vectors (known attack patterns).
+  2. Nearest-neighbor similarity to `suspicious-profiles` vectors (known attack
+     patterns).
 
 A transaction is flagged when:
   - Its cosine distance from the clean profile exceeds `threshold` (drift), OR
@@ -25,10 +26,12 @@ Redis cache (clean-profile vectors):
 Threshold configuration:
   - Default: 0.85 cosine similarity (i.e., distance > 0.15 triggers flag).
   - High-value account segment: 0.90 (more conservative — fewer false negatives).
-  - Configurable via `DRIFT_THRESHOLD_DEFAULT` and `DRIFT_THRESHOLD_HIGH_VALUE` env vars.
+  - Configurable via `DRIFT_THRESHOLD_DEFAULT` and `DRIFT_THRESHOLD_HIGH_VALUE` env
+    vars.
 
 DriftResult:
-  - score: cosine similarity to user's clean baseline (1.0 = identical, 0.0 = orthogonal)
+  - score: cosine similarity to user's clean baseline (1.0 = identical, 0.0 =
+    orthogonal)
   - flagged: bool
   - drift_type: "personal_drift" | "suspicious_pattern" | "both" | None
   - nearest_neighbors: list of top-k Pinecone matches with scores
@@ -40,9 +43,13 @@ import os
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
+
+if TYPE_CHECKING:
+    from pinecone import Index
+    from redis import Redis
 
 log = structlog.get_logger(__name__)
 
@@ -111,7 +118,8 @@ class DriftDetector:
 
     Args:
         pinecone_api_key: Pinecone API key. Falls back to `PINECONE_API_KEY` env var.
-        redis_url: Redis URL for profile vector cache. Falls back to `REDIS_URL` env var.
+        redis_url: Redis URL for profile vector cache. Falls back to `REDIS_URL` env
+            var.
         top_k: Number of nearest neighbors to retrieve from each index.
     """
 
@@ -131,7 +139,7 @@ class DriftDetector:
 
     # ── Connections (lazy) ─────────────────────────────────────────────────────
 
-    def _get_clean_index(self) -> Any:
+    def _get_clean_index(self) -> "Index":
         if self._clean_index is not None:
             return self._clean_index
         try:
@@ -139,11 +147,11 @@ class DriftDetector:
 
             pc = Pinecone(api_key=self._pc_key)
             self._clean_index = pc.Index(_PINECONE_INDEX_CLEAN)
-        except ImportError:
-            raise RuntimeError("pinecone-client not installed.")
+        except ImportError as exc:
+            raise RuntimeError("pinecone-client not installed.") from exc
         return self._clean_index
 
-    def _get_suspicious_index(self) -> Any:
+    def _get_suspicious_index(self) -> "Index":
         if self._suspicious_index is not None:
             return self._suspicious_index
         try:
@@ -151,11 +159,11 @@ class DriftDetector:
 
             pc = Pinecone(api_key=self._pc_key)
             self._suspicious_index = pc.Index(_PINECONE_INDEX_SUSPICIOUS)
-        except ImportError:
-            raise RuntimeError("pinecone-client not installed.")
+        except ImportError as exc:
+            raise RuntimeError("pinecone-client not installed.") from exc
         return self._suspicious_index
 
-    def _get_redis(self) -> Any | None:
+    def _get_redis(self) -> "Redis | None":
         if self._redis is not None:
             return self._redis
         try:
@@ -225,10 +233,8 @@ class DriftDetector:
     def cosine_similarity(a: list[float], b: list[float]) -> float:
         """Compute cosine similarity between two vectors."""
         if len(a) != len(b):
-            raise ValueError(
-                f"Vector dimension mismatch: {len(a)} vs {len(b)}"
-            )
-        dot = sum(x * y for x, y in zip(a, b))
+            raise ValueError(f"Vector dimension mismatch: {len(a)} vs {len(b)}")
+        dot = sum(x * y for x, y in zip(a, b, strict=False))
         norm_a = math.sqrt(sum(x * x for x in a))
         norm_b = math.sqrt(sum(y * y for y in b))
         if norm_a == 0 or norm_b == 0:
@@ -240,7 +246,11 @@ class DriftDetector:
     @staticmethod
     def get_threshold(account_segment: str | None) -> float:
         """Return the appropriate drift threshold for the given account segment."""
-        if account_segment in (AccountSegment.HIGH_VALUE, "high_value", "corporate_banking"):
+        if account_segment in (
+            AccountSegment.HIGH_VALUE,
+            "high_value",
+            "corporate_banking",
+        ):
             return _THRESHOLD_HIGH_VALUE
         return _THRESHOLD_DEFAULT
 
@@ -252,7 +262,8 @@ class DriftDetector:
         account_token: str,
         top_k: int,
         namespace: str = "",
-    ) -> tuple[float, list[NeighborMatch]]:
+        profile_vector: list[float] | None = None,
+    ) -> tuple[float | None, list[NeighborMatch]]:
         """
         Compute personal drift score using a Redis-cached profile vector, and
         return top-k nearest neighbors from Pinecone.
@@ -261,10 +272,11 @@ class DriftDetector:
         cached profile vector — skipping a redundant Pinecone query per request.
 
         Returns:
-            (personal_score, neighbors) — personal_score is 0.0 if no profile found.
+            (personal_score, neighbors) — personal_score is None if no profile found.
         """
-        profile_vector = self._fetch_clean_profile_vector(account_token, namespace)
-        personal_score = 0.0
+        if profile_vector is None:
+            profile_vector = self._fetch_clean_profile_vector(account_token, namespace)
+        personal_score: float | None = None
         if profile_vector is not None:
             personal_score = self.cosine_similarity(embedding, profile_vector)
 
@@ -333,6 +345,7 @@ class DriftDetector:
         *,
         account_segment: str | None = None,
         tenant_id: str = "default",
+        profile_vector: list[float] | None = None,
     ) -> DriftResult:
         """
         Run drift detection for a single transaction embedding.
@@ -344,6 +357,8 @@ class DriftDetector:
             transaction_embedding: OpenAI embedding of the transaction text.
             account_segment: Account segment string for threshold selection.
             tenant_id: Tenant namespace for Pinecone isolation and Redis cache.
+            profile_vector: The account's profile, if it is not a stored one. Used to
+                test the detector with made-up accounts.
 
         Returns:
             DriftResult with score, flagged status, drift type, and neighbors.
@@ -354,7 +369,11 @@ class DriftDetector:
 
         try:
             personal_score, clean_neighbors = self._query_clean_index(
-                transaction_embedding, account_token, self._top_k, namespace
+                transaction_embedding,
+                account_token,
+                self._top_k,
+                namespace,
+                profile_vector,
             )
             max_suspicious_score, suspicious_neighbors = self._query_suspicious_index(
                 transaction_embedding, self._top_k, namespace
@@ -369,7 +388,10 @@ class DriftDetector:
             )
             raise
 
-        profile_exists = personal_score > 0.0
+        # Not `> 0`: the least similar behaviour scores 0 or less and must be flagged
+        profile_exists = personal_score is not None
+        if personal_score is None:
+            personal_score = 0.0
 
         # Drift logic
         personal_drift = profile_exists and (personal_score < threshold)
@@ -426,7 +448,8 @@ class DriftDetector:
 
         Args:
             evaluations: List of dicts, each with keys:
-                {account_token, transaction_id, transaction_embedding, account_segment (optional)}
+                {account_token, transaction_id, transaction_embedding,
+                account_segment (optional)}
             tenant_id: Tenant namespace for Pinecone isolation and Redis cache.
 
         Returns:
@@ -476,5 +499,5 @@ class DriftDetector:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

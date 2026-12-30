@@ -10,11 +10,12 @@ Each attack type maps to a specific event mix:
 
 Hard Rule #3: the injector delegates to SyntheticProducer which always tags
 every event with {"synthetic": "true", "origin": "red_team"}.
-Hard Rule (dry-run): SyntheticProducer reads SYNTHETIC_INJECTION_DRY_RUN.
+Hard Rule (dry-run): DAGs pass dry_run=is_dry_run(). If it is omitted,
+SyntheticProducer reads the SYNTHETIC_INJECTION_DRY_RUN env var.
 """
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
@@ -48,16 +49,31 @@ class InjectionResult:
     devices_produced: int
     injected_at_ms: int
     dry_run: bool
+    # The published records, so detection can be tested on exactly these
+    transactions: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
     @property
     def total_events(self) -> int:
         return self.logins_produced + self.transactions_produced + self.devices_produced
 
 
+class InjectionError(RuntimeError):
+    """Kafka did not accept every event. `delivered` of them were still sent."""
+
+    def __init__(self, delivered: int, failed: int, injected_at_ms: int) -> None:
+        super().__init__(
+            f"Kafka did not accept {failed} of {delivered + failed} events"
+        )
+        self.delivered = delivered
+        self.failed = failed
+        self.injected_at_ms = injected_at_ms
+
+
 def inject_scenario(
     scenario_id: str,
     scenario_dict: dict[str, Any],
     dag_run_id: str | None = None,
+    dry_run: bool | None = None,
 ) -> InjectionResult:
     """
     Translate a ScenarioConfig dict into Kafka events for the three ingestion topics.
@@ -68,6 +84,7 @@ def inject_scenario(
       - attack_type: for downstream detection labelling
 
     Full event payloads go to Kafka; only the InjectionResult summary is returned.
+    Raises InjectionError if Kafka did not accept every event.
     """
     attack_type: str = scenario_dict.get("attack_type", "unknown")
     mix = _ATTACK_TYPE_TO_EVENTS.get(attack_type, _DEFAULT_EVENT_MIX)
@@ -79,28 +96,46 @@ def inject_scenario(
     if dag_run_id:
         extra_meta["dag_run_id"] = dag_run_id
 
-    producer = SyntheticProducer()
+    producer = SyntheticProducer(dry_run=dry_run)
 
     # Use a shared account pool so events across types are linked
     import uuid
+
     account_pool = [str(uuid.uuid4()) for _ in range(max(3, mix["transactions"] // 2))]
 
     # ── Inject events by type ─────────────────────────────────────────────────
 
-    logins_n = _inject_logins(producer, attack_type, mix["logins"], account_pool, extra_meta)
-    txns_n = _inject_transactions(producer, attack_type, mix["transactions"], account_pool, extra_meta)
-    devices_n = _inject_devices(producer, attack_type, mix["devices"], account_pool, extra_meta)
+    logins_n = _inject_logins(
+        producer, attack_type, mix["logins"], account_pool, extra_meta
+    )
+    transactions = _inject_transactions(
+        producer, attack_type, mix["transactions"], account_pool, extra_meta
+    )
+    devices_n = _inject_devices(
+        producer, attack_type, mix["devices"], account_pool, extra_meta
+    )
+
+    # produce() only queues; without this, events are lost when the task exits
+    producer.flush()
 
     injected_at_ms = int(time.time() * 1000)
+
+    if producer.stats.errors:
+        raise InjectionError(
+            delivered=producer.stats.produced,
+            failed=producer.stats.errors,
+            injected_at_ms=injected_at_ms,
+        )
 
     result = InjectionResult(
         scenario_id=scenario_id,
         attack_type=attack_type,
         logins_produced=logins_n,
-        transactions_produced=txns_n,
+        transactions_produced=len(transactions),
         devices_produced=devices_n,
         injected_at_ms=injected_at_ms,
         dry_run=producer._dry_run,
+        transactions=transactions,
     )
 
     logger.info(
@@ -153,13 +188,13 @@ def _inject_transactions(
     count: int,
     account_pool: list[str],
     extra_meta: dict[str, str],
-) -> int:
+) -> list[dict[str, Any]]:
     import random
 
     if count == 0:
-        return 0
+        return []
 
-    produced = 0
+    records: list[dict[str, Any]] = []
     for i in range(count):
         # Attack-specific amount patterns
         if attack_type == "card_fraud" and i < 3:
@@ -171,7 +206,9 @@ def _inject_transactions(
         else:
             amount = None  # random
 
-        channel = "card_not_present" if attack_type in ("card_fraud", "phishing") else None
+        channel = (
+            "card_not_present" if attack_type in ("card_fraud", "phishing") else None
+        )
 
         record = producer.build_transaction(
             account_id=random.choice(account_pool),
@@ -181,14 +218,10 @@ def _inject_transactions(
         if channel:
             record["channel"] = channel
 
-        producer.produce_transaction(
-            account_id=record["account_id"],
-            amount=record["amount"],
-            extra_metadata=extra_meta,
-        )
-        produced += 1
+        producer.publish_transaction(record)
+        records.append(record)
 
-    return produced
+    return records
 
 
 def _inject_devices(

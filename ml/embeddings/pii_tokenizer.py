@@ -22,7 +22,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-
 # ── PII Detection Patterns ─────────────────────────────────────────────────────
 
 _PII_FIELD_NAMES: frozenset[str] = frozenset(
@@ -81,24 +80,24 @@ class PIITokenizer:
 
     Args:
         secret: HMAC secret key. Defaults to `PII_TOKEN_SECRET` env var.
-                Falls back to a fixed dev-only string with a logged warning.
+
+    Raises:
+        RuntimeError: if the secret is missing or was published. Anyone who knows it
+            can guess account numbers and check them against stored tokens.
     """
 
-    _DEV_SECRET = b"dev-only-secret-not-for-production"
+    # Earlier fallback, published in this public repository
+    _PUBLISHED_SECRET = b"dev-only-secret-not-for-production"
 
     def __init__(self, secret: bytes | None = None) -> None:
-        env_secret = os.getenv("PII_TOKEN_SECRET", "")
-        if secret is not None:
-            self._secret = secret
-        elif env_secret:
-            self._secret = env_secret.encode()
-        else:
-            import structlog
-            structlog.get_logger(__name__).warning(
-                "pii_token_secret_missing",
-                note="Using dev-only secret — set PII_TOKEN_SECRET in production",
+        if secret is None:
+            secret = os.getenv("PII_TOKEN_SECRET", "").encode()
+        if secret.strip() in (b"", self._PUBLISHED_SECRET):
+            raise RuntimeError(
+                "PII_TOKEN_SECRET is not set, or is the old published default. "
+                "Set a private one in .env (openssl rand -hex 32) and start again."
             )
-            self._secret = self._DEV_SECRET
+        self._secret = secret
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
@@ -165,7 +164,10 @@ class PIITokenizer:
                     f"{key}.{f}" for f in nested_report.tokenized_fields
                 )
                 report.detected_patterns.update(
-                    {f"{key}.{k}": v for k, v in nested_report.detected_patterns.items()}
+                    {
+                        f"{key}.{k}": v
+                        for k, v in nested_report.detected_patterns.items()
+                    }
                 )
             else:
                 safe[key] = val
@@ -178,14 +180,16 @@ class PIITokenizer:
         stats: dict[str, Any],
     ) -> str:
         """
-        Serialize a user's behavioral statistics into a text blob suitable for embedding.
+        Serialize a user's behavioral statistics into a text blob suitable for
+        embedding.
 
         The text uses the token (not raw account_id) so Hard Rule #4 is enforced
         at the embedding boundary.
 
         Args:
             account_token: Tokenized account identifier (`tok_...`).
-            stats: Dict of behavioral statistics (amounts, categories, time patterns, geo).
+            stats: Dict of behavioral statistics (amounts, categories, time patterns,
+                geo).
 
         Returns:
             Human-readable text describing the behavioral profile.

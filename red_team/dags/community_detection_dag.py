@@ -12,12 +12,13 @@ Tasks:
       ↓
   persist_fraud_rings      ← write FraudRing nodes to Neo4j
       ↓
-  publish_high_risk_alerts ← publish rings with risk_score > threshold to alerts topic
+  summarize_high_risk_alerts ← report the alerts raised during detection
       ↓
   report_detection_summary ← log coverage metrics + Hard Rule #6 recall check
 
 Schedule:
-  - Daily at 02:00 UTC (between profile_refresh_dag at 01:00 and model_retraining_trigger at 03:00)
+  - Daily at 02:00 UTC (between profile_refresh_dag at 01:00 and
+    model_retraining_trigger at 03:00)
   - On-demand: triggered by attack_orchestrator via Airflow TriggerDagRunOperator
     when a laundering-type scenario is injected.
 
@@ -27,7 +28,6 @@ Hard Rules enforced: #3 (synthetic flag), #6 (detection recall gate)
 """
 
 import os
-import json
 from typing import Any
 
 from airflow.decorators import dag, task
@@ -58,7 +58,8 @@ The scheduled daily run always executes (it reads live + synthetic data).
   the scenario type is considered covered.
 
 **Dependencies**:
-- Airflow Connections: Neo4j credentials via env vars (Sprint 5; Airflow Connection in Sprint 9)
+- Airflow Connections: Neo4j credentials via env vars (Sprint 5; Airflow Connection in
+  Sprint 9)
 - Airflow Variables: `FRAUD_RING_ALERT_THRESHOLD`, `FRAUD_RING_WINDOW_DAYS`
 - Kafka topics: `alerts` (must pre-exist)
 
@@ -89,39 +90,33 @@ def community_detection_dag() -> None:
         Returns detection summary without persisted rings (handled next task).
         """
         import structlog
+
         from ml.graph.community_detection import CommunityDetector
 
         log = structlog.get_logger(__name__)
 
         dag_run = context.get("dag_run")
         conf = getattr(dag_run, "conf", {}) or {}
-        window_days = int(conf.get("window_days", os.getenv("FRAUD_RING_WINDOW_DAYS", "30")))
-        min_cluster_size = int(conf.get("min_cluster_size", os.getenv("FRAUD_RING_MIN_CLUSTER_SIZE", "3")))
-        dag_run_id = (getattr(dag_run, "run_id", None) or "manual") if dag_run else "manual"
+        window_days = int(
+            conf.get("window_days", os.getenv("FRAUD_RING_WINDOW_DAYS", "30"))
+        )
+        min_cluster_size = int(
+            conf.get("min_cluster_size", os.getenv("FRAUD_RING_MIN_CLUSTER_SIZE", "3"))
+        )
+        dag_run_id = (
+            (getattr(dag_run, "run_id", None) or "manual") if dag_run else "manual"
+        )
 
         detector = CommunityDetector(
             dry_run=False,
             dag_run_id=dag_run_id,
         )
 
-        try:
-            summary = detector.detect(
-                window_days=window_days,
-                min_cluster_size=min_cluster_size,
-            )
-        except Exception as exc:
-            log.error("louvain_detection_failed", error=str(exc))
-            # Return empty summary — downstream tasks handle gracefully
-            summary = {
-                "rings_detected": 0,
-                "rings_persisted": 0,
-                "alerts_published": 0,
-                "communities_evaluated": 0,
-                "elapsed_ms": 0,
-                "window_days": window_days,
-                "fraud_rings": [],
-                "error": str(exc),
-            }
+        # Let errors fail the task. An empty result would look like "no fraud found".
+        summary = detector.detect(
+            window_days=window_days,
+            min_cluster_size=min_cluster_size,
+        )
 
         log.info(
             "louvain_detection_task_complete",
@@ -146,7 +141,9 @@ def community_detection_dag() -> None:
         return summary
 
     @task(task_id="evaluate_synthetic_coverage")
-    def evaluate_synthetic_coverage(detection_summary: dict[str, Any]) -> dict[str, Any]:
+    def evaluate_synthetic_coverage(
+        detection_summary: dict[str, Any]
+    ) -> dict[str, Any]:
         """
         Check detection precision against synthetic fraud rings.
 
@@ -184,7 +181,8 @@ def community_detection_dag() -> None:
                 target=_MIN_PRECISION_TARGET,
                 action_required=(
                     "Louvain detection precision < 85% on synthetic rings. "
-                    "Money-laundering scenario types MUST NOT be deployed to production "
+                    "Money-laundering scenario types MUST NOT be deployed to "
+                    "production "
                     "until precision recovers. (Hard Rule #6)"
                 ),
             )
@@ -197,69 +195,24 @@ def community_detection_dag() -> None:
             "target_precision": _MIN_PRECISION_TARGET,
         }
 
-    @task(task_id="publish_high_risk_alerts")
-    def publish_high_risk_alerts(detection_summary: dict[str, Any]) -> dict[str, Any]:
+    @task(task_id="summarize_high_risk_alerts")
+    def summarize_high_risk_alerts(detection_summary: dict[str, Any]) -> dict[str, Any]:
         """
-        Publish alerts for rings with risk_score > FRAUD_RING_ALERT_THRESHOLD.
+        Report which rings raised an alert.
 
-        Sprint 6: publishes to `alerts` Kafka topic.
-        Sprint 9+: also integrates with PagerDuty/Slack via Airflow Connection.
-
-        Returns:
-            {alerts_published, high_risk_ring_ids}
+        CommunityDetector.detect() already published them to the `alerts` topic.
+        Publishing here as well would show every ring twice in the dashboard.
         """
-        import json
-        import structlog
         from ml.graph.community_detection import _ALERT_THRESHOLD
 
-        log = structlog.get_logger(__name__)
-
-        high_risk = [
-            r for r in detection_summary.get("fraud_rings", [])
-            if float(r.get("risk_score", 0.0)) >= _ALERT_THRESHOLD
-        ]
-
-        if not high_risk:
-            log.info("no_high_risk_rings", threshold=_ALERT_THRESHOLD)
-            return {"alerts_published": 0, "high_risk_ring_ids": []}
-
-        published = 0
-        ring_ids: list[str] = []
-
-        try:
-            from confluent_kafka import Producer  # type: ignore[import]
-
-            kafka_bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-            topic = os.getenv("KAFKA_TOPIC_ALERTS", "alerts")
-            producer = Producer({"bootstrap.servers": kafka_bootstrap})
-
-            for ring in high_risk:
-                alert_payload = {
-                    "alert_type": "fraud_ring_detected",
-                    "source": "community_detection_dag",
-                    **ring,
-                }
-                producer.produce(
-                    topic=topic,
-                    key=ring.get("ring_id", "unknown"),
-                    value=json.dumps(alert_payload).encode(),
-                )
-                ring_ids.append(ring.get("ring_id", "unknown"))
-                published += 1
-
-            producer.flush(timeout=10)
-            log.warning(
-                "high_risk_rings_alerted",
-                count=published,
-                ring_ids=ring_ids,
-            )
-
-        except ImportError:
-            log.error("confluent_kafka_not_installed_for_alerts")
-        except Exception as exc:
-            log.error("alert_publish_error", error=str(exc))
-
-        return {"alerts_published": published, "high_risk_ring_ids": ring_ids}
+        return {
+            "alerts_published": detection_summary.get("alerts_published", 0),
+            "high_risk_ring_ids": [
+                r["ring_id"]
+                for r in detection_summary.get("fraud_rings", [])
+                if float(r.get("risk_score") or 0.0) >= _ALERT_THRESHOLD
+            ],
+        }
 
     @task(task_id="report_detection_summary")
     def report_detection_summary(
@@ -302,7 +255,7 @@ def community_detection_dag() -> None:
     # ── Task wiring ────────────────────────────────────────────────────────────
     detection = run_louvain_detection()
     coverage = evaluate_synthetic_coverage(detection)
-    alerts = publish_high_risk_alerts(detection)
+    alerts = summarize_high_risk_alerts(detection)
     report_detection_summary(detection, coverage, alerts)
 
 

@@ -13,8 +13,6 @@ ImmunityScore formula:
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -33,7 +31,9 @@ class ScoreComponents(BaseModel):
         ge=0.0, le=1.0, description="Recency score: profile age and retraining lag"
     )
     scenario_diversity: float = Field(
-        ge=0.0, le=1.0, description="Fraction of canonical attack types tested in last 30 days"
+        ge=0.0,
+        le=1.0,
+        description="Fraction of canonical attack types tested in last 30 days",
     )
 
     @property
@@ -53,11 +53,18 @@ class ImmunityScoreResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tenant_id: str = Field(description="Tenant identifier from JWT claims")
-    score: float = Field(ge=0.0, le=100.0, description="Composite Immunity Score (0–100)")
+    score: float = Field(
+        ge=0.0, le=100.0, description="Composite Immunity Score (0–100)"
+    )
     components: ScoreComponents
     computed_at_ms: int = Field(description="Epoch ms when this score was computed")
-    cache_hit: bool = Field(description="True if this response was served from Redis cache")
+    cache_hit: bool = Field(
+        description="True if this response was served from Redis cache"
+    )
     version: str = Field(default="1.0", description="Score formula version")
+    demo: bool = Field(
+        default=False, description="True if the values come from seeded demo data"
+    )
 
     @field_validator("score")
     @classmethod
@@ -85,11 +92,6 @@ class ScoreHistoryResponse(BaseModel):
     points: list[ScoreHistoryPoint]
     point_count: int
 
-    @field_validator("point_count", mode="before")
-    @classmethod
-    def set_point_count(cls, v: Any, info: Any) -> int:
-        return v
-
 
 class AttackTypeCoverage(BaseModel):
     """Detection coverage for a single attack type."""
@@ -98,11 +100,17 @@ class AttackTypeCoverage(BaseModel):
 
     attack_type: str
     last_tested_ms: int | None = Field(
-        default=None, description="Epoch ms of most recent scenario run, or null if never tested"
+        default=None,
+        description="Epoch ms of most recent scenario run, or null if never tested",
     )
-    scenario_count: int = Field(ge=0, description="Number of scenarios run in the last 30 days")
+    scenario_count: int = Field(
+        ge=0, description="Number of scenarios run in the last 30 days"
+    )
     detection_recall: float | None = Field(
-        default=None, ge=0.0, le=1.0, description="Measured recall, or null if not evaluated"
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Measured recall, or null if not evaluated",
     )
     hard_rule_6_passed: bool | None = Field(
         default=None, description="True if recall ≥ 0.90, null if not yet evaluated"
@@ -125,6 +133,9 @@ class ScenarioCoverageResponse(BaseModel):
     coverage_fraction: float = Field(ge=0.0, le=1.0)
     attack_types: list[AttackTypeCoverage]
     generated_at_ms: int
+    demo: bool = Field(
+        default=False, description="True if the values come from seeded demo data"
+    )
 
 
 class TokenPayload(BaseModel):

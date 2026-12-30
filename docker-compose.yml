@@ -8,21 +8,40 @@ version: "3.9"
 # ============================================================
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.10.3-python3.11
+  image: fraud-immunity-airflow:2.10.3
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.airflow
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
-    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+    # Without a key, Airflow stores Variables and Connections unencrypted (local only)
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-local-dev-secret}
-    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+    # No default: airflow-init refuses to run until .env sets a private one
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-}
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/red_team/dags
     RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
     SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
     KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    NEO4J_URI: bolt://neo4j:7687
+    NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j_local_dev}
+    REDIS_URL: redis://redis:6379/0
+    DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-large}
+    DRIFT_THRESHOLD_DEFAULT: ${DRIFT_THRESHOLD_DEFAULT:-0.85}
+    PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+    # No default: DAG tasks that tokenize account IDs fail until .env sets it
+    PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
   volumes:
-    - ./red_team/dags:/opt/airflow/dags
-    - ./red_team/agents:/opt/airflow/plugins/agents
+    # Writable: scenario_generator saves new scenarios for review
+    - ./red_team:/opt/airflow/project/red_team
+    - ./ml:/opt/airflow/project/ml:ro
+    - ./api:/opt/airflow/project/api:ro
+    - ./ingestion:/opt/airflow/project/ingestion:ro
     - airflow_logs:/opt/airflow/logs
   depends_on:
     postgres:
@@ -30,6 +49,44 @@ x-airflow-common: &airflow-common
   networks:
     - fraud_net
 
+# Python image shared by the consumers, the Celery worker and the migrations
+x-worker-common: &worker-common
+  build:
+    context: .
+    dockerfile: infra/Dockerfile.api
+  environment:
+    KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    NEO4J_URI: bolt://neo4j:7687
+    NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+    NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j_local_dev}
+    REDIS_URL: redis://redis:6379/0
+    DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-large}
+    DRIFT_THRESHOLD_DEFAULT: ${DRIFT_THRESHOLD_DEFAULT:-0.85}
+    PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+    # No default: graph ingestion and live detection refuse to start without it
+    PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
+    # Off by default: each analyzed transaction makes one paid embedding call
+    LIVE_DETECTION_ENABLED: ${LIVE_DETECTION_ENABLED:-false}
+  volumes:
+    - ./api:/app/api
+    - ./ml:/app/ml
+    - ./ingestion:/app/ingestion
+  depends_on:
+    kafka:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    neo4j:
+      condition: service_healthy
+  networks:
+    - fraud_net
+  restart: unless-stopped
+
+# Ports: only the API and the dashboard, which need a login, are open to the network.
+# The rest have no login or a published local password, so keep them on 127.0.0.1.
 services:
   # ----------------------------------------------------------
   # Zookeeper
@@ -60,7 +117,7 @@ services:
       zookeeper:
         condition: service_healthy
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -88,7 +145,7 @@ services:
       kafka:
         condition: service_healthy
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:29092
@@ -111,6 +168,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-airflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
       POSTGRES_DB: ${POSTGRES_DB:-airflow}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -128,7 +187,7 @@ services:
     image: redis:7.4-alpine
     container_name: fil_redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -147,8 +206,8 @@ services:
     image: neo4j:5.25-community
     container_name: fil_neo4j
     ports:
-      - "7474:7474"  # HTTP browser
-      - "7687:7687"  # Bolt
+      - "127.0.0.1:7474:7474"  # HTTP browser
+      - "127.0.0.1:7687:7687"  # Bolt
     environment:
       NEO4J_AUTH: ${NEO4J_USERNAME:-neo4j}/${NEO4J_PASSWORD:-neo4j_local_dev}
       NEO4J_PLUGINS: '["graph-data-science"]'
@@ -167,13 +226,36 @@ services:
       - fraud_net
 
   # ----------------------------------------------------------
-  # Airflow — DB init + admin user creation
+  # Airflow — DB init + admin login. The webserver and scheduler wait for it, so
+  # Airflow does not start with a missing or published password or key.
   # ----------------------------------------------------------
   airflow-init:
     <<: *airflow-common
     container_name: fil_airflow_init
-    command: bash -c "airflow db migrate && airflow users create --username admin --password admin --firstname Fraud --lastname Immunity --role Admin --email admin@fraud-immunity.local"
-    restart: on-failure
+    environment:
+      <<: *airflow-env
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:-}
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        refuse() {
+          echo "$$1 is not set, or is an old published default." >&2
+          echo "Set a private one in .env (openssl rand -hex 32) and start again." >&2
+          exit 1
+        }
+        case "$$AIRFLOW_PASSWORD" in
+          ""|admin) refuse AIRFLOW_PASSWORD ;;
+        esac
+        case "$$AIRFLOW__WEBSERVER__SECRET_KEY" in
+          ""|local-dev-secret|local-airflow-webserver-secret) refuse AIRFLOW__WEBSERVER__SECRET_KEY ;;
+        esac
+        airflow db migrate
+        airflow users create --username admin --password "$$AIRFLOW_PASSWORD" --firstname Fraud --lastname Immunity --role Admin --email admin@fraud-immunity.local
+        # "create" keeps the old password if the account already exists
+        airflow users reset-password --username admin --password "$$AIRFLOW_PASSWORD"
+    restart: "no"
 
   # ----------------------------------------------------------
   # Airflow — Webserver
@@ -183,7 +265,7 @@ services:
     container_name: fil_airflow_webserver
     command: webserver
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s
@@ -202,14 +284,73 @@ services:
     container_name: fil_airflow_scheduler
     command: scheduler
     healthcheck:
-      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--hostname", "$${HOSTNAME}"]
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--local"]
       interval: 30s
-      timeout: 10s
+      timeout: 30s
       retries: 5
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
     restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # Database migrations (one-shot, runs on every start)
+  # ----------------------------------------------------------
+  migrate:
+    <<: *worker-common
+    container_name: fil_migrate
+    command: python -m api.db.migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # ----------------------------------------------------------
+  # Kafka consumers
+  # ----------------------------------------------------------
+  consumer-transactions:
+    <<: *worker-common
+    container_name: fil_consumer_transactions
+    command: python -m ingestion.run transactions
+
+  consumer-logins:
+    <<: *worker-common
+    container_name: fil_consumer_logins
+    command: python -m ingestion.run logins
+
+  consumer-devices:
+    <<: *worker-common
+    container_name: fil_consumer_devices
+    command: python -m ingestion.run devices
+
+  # Copies high-risk alerts to Redis for the dashboard feed
+  consumer-alerts:
+    <<: *worker-common
+    container_name: fil_consumer_alerts
+    command: python -m ingestion.run alerts
+
+  graph-ingestion:
+    <<: *worker-common
+    container_name: fil_graph_ingestion
+    command: python -m ingestion.run graph
+
+  # ----------------------------------------------------------
+  # Celery worker (behavioral drift detection)
+  # ----------------------------------------------------------
+  detection-worker:
+    <<: *worker-common
+    container_name: fil_detection_worker
+    command: celery -A ml.anomaly.anomaly_pipeline:celery_app worker --loglevel=INFO --concurrency=2
 
   # ----------------------------------------------------------
   # FastAPI
@@ -227,12 +368,14 @@ services:
       NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j_local_dev}
       REDIS_URL: redis://redis:6379/0
-      API_SECRET_KEY: ${API_SECRET_KEY:-local-dev-secret-key-change-in-prod}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+      # No defaults: the API refuses to start until .env sets a private key and password
+      API_SECRET_KEY: ${API_SECRET_KEY:-}
       API_ALLOWED_ORIGINS: ${API_ALLOWED_ORIGINS:-http://localhost:3000}
       JWT_ALGORITHM: HS256
       RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
       SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
-      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-fraud-lab-2024}
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-}
     depends_on:
       kafka:
         condition: service_healthy
@@ -240,6 +383,8 @@ services:
         condition: service_healthy
       neo4j:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 15s
@@ -296,6 +441,7 @@ services:
       PINECONE_ENVIRONMENT: ${PINECONE_ENVIRONMENT:-us-east-1}
     volumes:
       - ./infra:/scripts
+      - ./ml/graph/queries/constraints.cypher:/queries/constraints.cypher:ro
     depends_on:
       kafka:
         condition: service_healthy

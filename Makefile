@@ -1,4 +1,4 @@
-.PHONY: up down seed test lint format format-check install pre-commit help
+.PHONY: up down seed migrate test lint format format-check install pre-commit help
 
 # ============================================================
 # Sovereign Fraud Immunity Lab — Makefile
@@ -11,7 +11,7 @@ up:
 	@echo "Stack running:"
 	@echo "  Kafka:          localhost:9092"
 	@echo "  Schema Registry: localhost:8081"
-	@echo "  Airflow:        http://localhost:8080  (admin / admin)"
+	@echo "  Airflow:        http://localhost:8080  (admin / AIRFLOW_PASSWORD from .env)"
 	@echo "  Neo4j Browser:  http://localhost:7474"
 	@echo "  FastAPI:        http://localhost:8000/docs"
 	@echo "  Dashboard:      http://localhost:3000"
@@ -30,6 +30,10 @@ down-v:
 seed:
 	docker compose --profile seed run --rm seed
 	@echo "Seed complete."
+
+## migrate: Apply pending database migrations
+migrate:
+	docker compose run --rm migrate
 
 ## logs: Tail logs from all services
 logs:

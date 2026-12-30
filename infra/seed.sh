@@ -19,6 +19,11 @@ TOPICS=(
   "detection_results"
   "alerts"
   "synthetic_audit"
+  # Rejected events, kept for inspection and replay
+  "transactions.dead_letter"
+  "logins.dead_letter"
+  "devices.dead_letter"
+  "alerts.dead_letter"
 )
 
 for topic in "${TOPICS[@]}"; do
@@ -51,44 +56,16 @@ driver = GraphDatabase.driver(
     auth=("${NEO4J_USERNAME}", "${NEO4J_PASSWORD}"),
 )
 
-constraints = [
-    ("Account", "account_id", "UNIQUE"),
-    ("Transaction", "transaction_id", "UNIQUE"),
-    ("Device", "device_id", "UNIQUE"),
-    ("Merchant", "merchant_id", "UNIQUE"),
-    ("IPAddress", "address", "UNIQUE"),
-    ("FraudRing", "ring_id", "UNIQUE"),
-]
+# Same file the application uses, so the two cannot drift apart
+with open("/queries/constraints.cypher", encoding="utf-8") as f:
+    lines = [line for line in f if not line.strip().startswith("//")]
+statements = [s.strip() for s in "".join(lines).split(";") if s.strip()]
 
+# A failed constraint stops the seed: events would be stored wrongly without it
 with driver.session() as session:
-    for label, prop, kind in constraints:
-        try:
-            cypher = (
-                f"CREATE CONSTRAINT {label.lower()}_{prop}_unique "
-                f"IF NOT EXISTS FOR (n:{label}) REQUIRE n.{prop} IS UNIQUE"
-            )
-            session.run(cypher)
-            print(f"  ✓ Constraint: {label}.{prop} UNIQUE")
-        except Exception as e:
-            print(f"  ~ {label}.{prop}: {e}")
-
-    # Indexes for common query patterns
-    indexes = [
-        ("Account", "tenant_id"),
-        ("Transaction", "timestamp"),
-        ("Transaction", "synthetic"),
-        ("Account", "label"),
-    ]
-    for label, prop in indexes:
-        try:
-            cypher = (
-                f"CREATE INDEX {label.lower()}_{prop}_idx "
-                f"IF NOT EXISTS FOR (n:{label}) ON (n.{prop})"
-            )
-            session.run(cypher)
-            print(f"  ✓ Index: {label}.{prop}")
-        except Exception as e:
-            print(f"  ~ {label}.{prop} index: {e}")
+    for statement in statements:
+        session.run(statement).consume()
+        print("  ✓ " + " ".join(statement.split()))
 
 driver.close()
 PYEOF

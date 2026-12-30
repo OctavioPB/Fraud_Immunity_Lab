@@ -13,11 +13,13 @@
 | `OPENAI_API_KEY` | `.env` / Vault | 90 days or on compromise | Security Lead |
 | `PINECONE_API_KEY` | `.env` / Vault | 90 days or on compromise | Security Lead |
 | `API_SECRET_KEY` (JWT signing) | `.env` / Vault | 30 days or on token leak | Security Lead |
+| `PII_TOKEN_SECRET` (account tokens) | `.env` / Vault, with a backup | Only on compromise (see 2.7) | Security Lead |
 | `DASHBOARD_ADMIN_PASSWORD` | `.env` / Vault | 30 days | Platform Ops |
 | `NEO4J_PASSWORD` | `.env` / Vault | 90 days | Platform Ops |
 | `POSTGRES_PASSWORD` | `.env` / Vault | 90 days | Platform Ops |
 | `AIRFLOW__CORE__FERNET_KEY` | `.env` / Vault | 180 days | Platform Ops |
 | `AIRFLOW__WEBSERVER__SECRET_KEY` | `.env` / Vault | 90 days | Platform Ops |
+| `AIRFLOW_PASSWORD` (Airflow `admin`; applied at every start. To end open sessions, also change the key above) | `.env` / Vault | 30 days | Platform Ops |
 
 ---
 
@@ -88,7 +90,7 @@ curl -s http://localhost:8000/health | jq .pinecone_reachable
 
 ### 2.4 Neo4j Password
 
-**Impact**: Graph ingestion and fraud ring queries fail. Dashboard falls back to stub ring data.
+**Impact**: Graph ingestion and fraud ring queries fail. `GET /fraud-rings` returns 503 and the dashboard shows ring data as unavailable.
 
 ```bash
 # 1. Set new password in Neo4j Browser or via cypher-shell
@@ -151,6 +153,20 @@ docker compose up -d --no-deps airflow-webserver airflow-scheduler
 
 # 5. Re-enter all connections via Airflow UI or CLI
 ```
+
+---
+
+### 2.7 Account Token Secret (`PII_TOKEN_SECRET`)
+
+**Impact**: Every account token changes. Stored graph data and Pinecone profiles no longer match new events: each account appears as a new one, without history.
+
+**This is a breaking change.** Do not rotate on a schedule, only if the secret may have leaked. Losing the secret has the same effect, so keep a backup.
+
+1. Stop everything that writes tokens: `docker compose stop graph-ingestion consumer-transactions detection-worker airflow-scheduler`.
+2. Generate a new value (`openssl rand -hex 32`) and update the secret store.
+3. Delete the account data in Neo4j and the profiles in both Pinecone indexes. After a leak, the old tokens can be used to guess account numbers, so also delete backups that contain them.
+4. Start the services again with `docker compose up -d`, which applies the new value.
+5. Rebuild the graph and the profiles from the original transaction data.
 
 ---
 
@@ -220,3 +236,15 @@ cd dashboard && npm audit --audit-level=high
 # Check for known CVEs in Docker base images
 docker scout cves fraud-immunity-lab-api:latest
 ```
+
+---
+
+## Event Pipeline and Database Migrations
+
+- **Migrations**: SQL files in `api/db/migrations/`, applied in order by `python -m api.db.migrate`. Running it again is safe. Never edit a migration that has been applied; add a new one.
+- **Consumers**: Compose runs `consumer-transactions`, `consumer-logins`, `consumer-devices` and `graph-ingestion`. Start one by hand with `python -m ingestion.run transactions|logins|devices|graph`.
+- **Dead-letter messages** store the original bytes in `raw_b64`. Decode that field to replay an event.
+- **`LIVE_DETECTION_ENABLED`** is `false` by default. When it is `true`, every transaction makes a paid OpenAI call.
+- **Amounts** are whole currency units (125.50 means $125.50), not cents.
+- **Alert feed**: `consumer-alerts` copies the Kafka `alerts` topic to one Redis stream per tenant (`alerts:{tenant_id}`, last 50). If the dashboard shows the feed as unavailable, check Redis. If it stays empty after a high-risk ring, check `consumer-alerts` and the `alerts.dead_letter` topic.
+- **Neo4j constraints** are defined in `ml/graph/queries/constraints.cypher`. IDs are unique within a tenant. For a database created before 2026-12-29, run `make seed` once to replace the old global constraints; data is kept.

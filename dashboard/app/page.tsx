@@ -28,13 +28,12 @@ export default async function DashboardPage() {
   const token = cookieStore.get("access_token")?.value ?? "";
   const tenantId = cookieStore.get("tenant_id")?.value ?? "default";
 
-  const [scoreResult, historyResult, coverageResult, ringsResult] =
-    await Promise.allSettled([
-      fetchImmunityScore(tenantId, token),
-      fetchScoreHistory(30, tenantId, token),
-      fetchScenarioCoverage(tenantId, token),
-      fetchFraudRings(tenantId, token),
-    ]);
+  const [scoreResult, historyResult, coverageResult, ringsResult] = await Promise.allSettled([
+    fetchImmunityScore(tenantId, token),
+    fetchScoreHistory(30, tenantId, token),
+    fetchScenarioCoverage(tenantId, token),
+    fetchFraudRings(tenantId, token),
+  ]);
 
   const score: ImmunityScoreResponse | null =
     scoreResult.status === "fulfilled" ? scoreResult.value : null;
@@ -85,12 +84,12 @@ export default async function DashboardPage() {
         <AttackScenarioMap coverage={coverage} />
 
         {/* 5. Fraud ring visualizer */}
-        <FraudRingVisualizer rings={rings} />
+        <FraudRingVisualizer rings={rings} available={ringsData !== null} />
 
         {/* 6. Real-time alert feed */}
-        <AlertFeed tenantId={tenantId} />
+        <AlertFeed />
 
-        {/* 7. Red-team DAG status */}
+        {/* 7. Red-team workflows (no live status) */}
         <RedTeamStatus />
       </main>
 

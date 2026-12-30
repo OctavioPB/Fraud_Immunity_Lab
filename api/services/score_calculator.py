@@ -10,8 +10,10 @@ Computes the composite Immunity Score per tenant by pulling data from:
 
 Score formula (0–100):
   0.40 × DetectionCoverage   — fraction of canonical attack types with recall ≥ 0.90
-  0.30 × FalsePositiveHealth — 1 - false_positive_rate (from detection_results topic agg)
-  0.20 × ModelFreshness      — fraction of profiles updated within PROFILE_STALENESS_DAYS
+  0.30 × FalsePositiveHealth — 1 - false_positive_rate (from detection_results topic
+         agg)
+  0.20 × ModelFreshness      — fraction of profiles updated within
+         PROFILE_STALENESS_DAYS
   0.10 × ScenarioDiversity   — fraction of canonical attack types tested in last 30 days
 
 Results are cached in Redis with a 5-minute TTL.
@@ -25,14 +27,20 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from api.db.connection import get_database_url
 from api.schemas.immunity_score import (
     AttackTypeCoverage,
     ScoreComponents,
 )
+
+if TYPE_CHECKING:
+    from neo4j import Driver
+    from pinecone import Index
+    from redis import Redis
 
 log = structlog.get_logger(__name__)
 
@@ -57,10 +65,7 @@ _CANONICAL_ATTACK_TYPES: list[str] = [
     "friendly_fraud",
 ]
 
-_PG_CONN: str = os.getenv(
-    "POSTGRESQL_CONNECTION",
-    "postgresql://postgres:postgres@localhost:5432/fraud_immunity",
-)
+_PG_CONN: str = get_database_url()
 
 
 @dataclass
@@ -99,9 +104,9 @@ class ScoreCalculator:
 
     def __init__(
         self,
-        redis_client: Any | None = None,
+        redis_client: "Redis | None" = None,
         pinecone_api_key: str | None = None,
-        neo4j_driver: Any | None = None,
+        neo4j_driver: "Driver | None" = None,
         pg_conn_string: str | None = None,
     ) -> None:
         self._redis = redis_client
@@ -112,29 +117,33 @@ class ScoreCalculator:
 
     # ── Redis (lazy) ───────────────────────────────────────────────────────────
 
-    def _get_redis(self) -> Any:
+    def _get_redis(self) -> "Redis":
         if self._redis is not None:
             return self._redis
         try:
             import redis as redis_lib  # type: ignore[import]
+
             self._redis = redis_lib.from_url(_REDIS_URL, decode_responses=True)
-        except ImportError:
-            raise RuntimeError("redis package not installed. Run: pip install redis")
+        except ImportError as exc:
+            raise RuntimeError(
+                "redis package not installed. Run: pip install redis"
+            ) from exc
         return self._redis
 
     # ── Pinecone (lazy) ────────────────────────────────────────────────────────
 
-    def _get_clean_index(self) -> Any:
+    def _get_clean_index(self) -> "Index":
         if self._pinecone_index_clean is not None:
             return self._pinecone_index_clean
         try:
             from pinecone import Pinecone  # type: ignore[import]
+
             pc = Pinecone(api_key=self._pc_key)
             self._pinecone_index_clean = pc.Index(
                 os.getenv("PINECONE_INDEX_CLEAN", "clean-profiles")
             )
-        except ImportError:
-            raise RuntimeError("pinecone-client not installed.")
+        except ImportError as exc:
+            raise RuntimeError("pinecone-client not installed.") from exc
         return self._pinecone_index_clean
 
     # ── Data collection ────────────────────────────────────────────────────────
@@ -144,7 +153,7 @@ class ScoreCalculator:
         Fetch per-attack-type detection recall from Redis.
 
         Keys: `detection_recall:{tenant_id}:{attack_type}`
-        Written by: anomaly_pipeline publish_detection_result + community_detection_dag.
+        Written by: record_scenario_run(), after each attack_orchestrator run.
 
         Falls back to 0.0 if no data available for an attack type.
         """
@@ -164,7 +173,7 @@ class ScoreCalculator:
         """
         Fetch false positive rate from Redis.
 
-        Key: `fp_rate:{tenant_id}` — written by detection consumer aggregator.
+        Key: `fp_rate:{tenant_id}` — written by record_scenario_run().
         Returns (false_positive_rate, total_legitimate_evaluated).
         """
         try:
@@ -209,7 +218,7 @@ class ScoreCalculator:
         Fetch the set of attack types tested in the last 30 days from Redis.
 
         Key: `scenarios_tested_30d:{tenant_id}` — Redis Set, written by
-        attack_orchestrator log_to_audit task.
+        record_scenario_run().
         """
         try:
             r = self._get_redis()
@@ -218,6 +227,14 @@ class ScoreCalculator:
         except Exception as exc:
             log.warning("fetch_scenario_diversity_failed", error=str(exc))
             return set()
+
+    def has_demo_data(self, tenant_id: str) -> bool:
+        """True if the admin seeder wrote this tenant's metrics. Reset clears it."""
+        try:
+            return self._get_redis().get(f"demo_data:{tenant_id}") is not None
+        except Exception as exc:
+            log.warning("fetch_demo_flag_failed", error=str(exc))
+            return False
 
     def _collect_inputs(self, tenant_id: str) -> ScoreInputs:
         """Gather all raw inputs from backend systems."""
@@ -244,7 +261,8 @@ class ScoreCalculator:
         Compute the four sub-components from raw inputs.
 
         DetectionCoverage:
-            Fraction of canonical attack types with recall ≥ 0.90 (Hard Rule #6 threshold).
+            Fraction of canonical attack types with recall ≥ 0.90 (Hard Rule #6
+            threshold).
 
         FalsePositiveHealth:
             1 - false_positive_rate, clamped to [0, 1].
@@ -332,6 +350,7 @@ class ScoreCalculator:
         """Write a score snapshot to the PostgreSQL time series table."""
         try:
             import psycopg2  # type: ignore[import]
+
             conn = psycopg2.connect(self._pg_conn)
             with conn, conn.cursor() as cur:
                 cur.execute(
@@ -370,7 +389,10 @@ class ScoreCalculator:
             import psycopg2.extras
 
             conn = psycopg2.connect(self._pg_conn)
-            with conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            with (
+                conn,
+                conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur,
+            ):
                 cur.execute(
                     """
                     SELECT score, detection_coverage, false_positive_health,
@@ -403,7 +425,6 @@ class ScoreCalculator:
         tested = self._fetch_scenario_diversity(tenant_id)
         recall_threshold = float(os.getenv("DETECTION_RECALL_THRESHOLD", "0.90"))
 
-        now_ms = int(time.time() * 1000)
         coverage_list: list[AttackTypeCoverage] = []
 
         try:
@@ -423,8 +444,13 @@ class ScoreCalculator:
                     last_tested_ms = int(ts_val) if ts_val else None
                     count_val = r.get(f"scenario_count_30d:{tenant_id}:{attack_type}")
                     scenario_count = int(count_val) if count_val else 1
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.warning(
+                        "scenario_coverage_read_failed",
+                        tenant_id=tenant_id,
+                        attack_type=attack_type,
+                        error=str(exc),
+                    )
 
             hard_rule_passed: bool | None = None
             if recall is not None and is_tested:
@@ -475,6 +501,7 @@ class ScoreCalculator:
             "computed_at_ms": now_ms,
             "cache_hit": False,
             "version": "1.0",
+            "demo": self.has_demo_data(tenant_id),
         }
 
         self._set_cached(tenant_id, payload)
@@ -492,9 +519,7 @@ class ScoreCalculator:
 
         return payload, False
 
-    def get_history(
-        self, tenant_id: str, days: int = 30
-    ) -> list[dict[str, Any]]:
+    def get_history(self, tenant_id: str, days: int = 30) -> list[dict[str, Any]]:
         """Fetch historical score time series from PostgreSQL."""
         return self._fetch_history(tenant_id, days)
 
@@ -511,47 +536,44 @@ class ScoreCalculator:
         self,
         tenant_id: str,
         attack_type: str,
+        *,
         recall: float,
+        scenario_count: int,
+        last_run_ms: int,
+        false_alarm_rate: float | None,
+        normal_count: int,
     ) -> None:
         """
-        Update Redis metrics after a scenario run completes.
-        Called by attack_orchestrator trigger_detection_eval task.
+        Store the 30-day results of one attack type and the tenant's false alarm rate
+        (None if not measured), so the next score uses them.
+        Called by scenario_results.record_results(). Raises if Redis is unavailable.
 
         Writes:
           - detection_recall:{tenant_id}:{attack_type}
           - last_scenario_run:{tenant_id}:{attack_type}
           - scenarios_tested_30d:{tenant_id} (Redis Set with 30-day expiry)
           - scenario_count_30d:{tenant_id}:{attack_type}
+          - fp_rate:{tenant_id} and fp_total_evaluated:{tenant_id}
         """
-        now_ms = int(time.time() * 1000)
         window_s = _SCENARIO_WINDOW_DAYS * 86_400
+        suffix = f"{tenant_id}:{attack_type}"
 
-        try:
-            r = self._get_redis()
-            pipe = r.pipeline()
-            pipe.setex(
-                f"detection_recall:{tenant_id}:{attack_type}",
-                window_s,
-                str(recall),
-            )
-            pipe.setex(
-                f"last_scenario_run:{tenant_id}:{attack_type}",
-                window_s,
-                str(now_ms),
-            )
-            pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
-            pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
-            pipe.incr(f"scenario_count_30d:{tenant_id}:{attack_type}")
-            pipe.expire(f"scenario_count_30d:{tenant_id}:{attack_type}", window_s)
-            pipe.execute()
+        pipe = self._get_redis().pipeline()
+        pipe.setex(f"detection_recall:{suffix}", window_s, str(recall))
+        pipe.setex(f"last_scenario_run:{suffix}", window_s, str(last_run_ms))
+        pipe.setex(f"scenario_count_30d:{suffix}", window_s, str(scenario_count))
+        pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
+        pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
+        if false_alarm_rate is not None:
+            pipe.setex(f"fp_rate:{tenant_id}", window_s, str(false_alarm_rate))
+            pipe.setex(f"fp_total_evaluated:{tenant_id}", window_s, str(normal_count))
+        pipe.execute()
 
-            # Invalidate cached score so next request reflects new data
-            self.invalidate_cache(tenant_id)
-            log.info(
-                "scenario_run_recorded",
-                tenant_id=tenant_id,
-                attack_type=attack_type,
-                recall=recall,
-            )
-        except Exception as exc:
-            log.error("record_scenario_run_failed", error=str(exc))
+        # Invalidate cached score so next request reflects new data
+        self.invalidate_cache(tenant_id)
+        log.info(
+            "scenario_run_recorded",
+            tenant_id=tenant_id,
+            attack_type=attack_type,
+            recall=recall,
+        )

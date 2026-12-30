@@ -5,33 +5,49 @@ Uses FastAPI TestClient with JWT auth middleware disabled (enforce=False)
 to test routing, response shapes, and error handling without a live Redis instance.
 """
 
+import contextlib
 import time
 import unittest.mock as mock
 
+import jwt as pyjwt
 import pytest
 from fastapi.testclient import TestClient
 
-from api.middleware.auth import create_access_token, _decode_token, JWTAuthMiddleware
+from api.middleware.auth import JWTAuthMiddleware, _decode_token, create_access_token
 from api.schemas.immunity_score import (
     ImmunityScoreResponse,
-    ScenarioCoverageResponse,
-    ScoreComponents,
     ScoreHistoryResponse,
 )
 
-
 # ── Minimal app fixture with auth disabled ─────────────────────────────────────
+
 
 @pytest.fixture
 def client() -> TestClient:
     from fastapi import FastAPI
-    from api.routers.immunity_score import router
+
     from api.middleware.auth import JWTAuthMiddleware
+    from api.routers.immunity_score import router
 
     app = FastAPI()
     app.add_middleware(JWTAuthMiddleware, enforce=False)
     app.include_router(router)
     return TestClient(app)
+
+
+@contextlib.contextmanager
+def _use_calculator(client: TestClient, calculator: mock.MagicMock):
+    """
+    Replace the calculator behind the endpoints. FastAPI keeps a reference to the
+    original dependency, so mock.patch on the module would have no effect.
+    """
+    from api.routers.immunity_score import get_calculator
+
+    client.app.dependency_overrides[get_calculator] = lambda: calculator
+    try:
+        yield
+    finally:
+        client.app.dependency_overrides.clear()
 
 
 def _mock_score_payload(tenant_id: str = "default") -> dict:
@@ -52,18 +68,19 @@ def _mock_score_payload(tenant_id: str = "default") -> dict:
 
 # ── GET /immunity-score ────────────────────────────────────────────────────────
 
+
 class TestGetImmunityScore:
     def test_returns_200(self, client: TestClient) -> None:
-        from api.routers.immunity_score import get_calculator
         from api.services.score_calculator import ScoreCalculator
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_score.return_value = (_mock_score_payload(), False)
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score")
 
         assert resp.status_code == 200
+        assert resp.json()["score"] == 82.5  # proves the mock was used
 
     def test_response_schema_valid(self, client: TestClient) -> None:
         from api.services.score_calculator import ScoreCalculator
@@ -71,7 +88,7 @@ class TestGetImmunityScore:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_score.return_value = (_mock_score_payload(), False)
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score")
 
         data = resp.json()
@@ -85,7 +102,7 @@ class TestGetImmunityScore:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_score.return_value = (_mock_score_payload(), True)
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score")
 
         assert 0 <= resp.json()["score"] <= 100
@@ -96,7 +113,7 @@ class TestGetImmunityScore:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_score.return_value = (_mock_score_payload(), True)
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score")
 
         assert "cache_hit" in resp.json()
@@ -107,13 +124,14 @@ class TestGetImmunityScore:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_score.side_effect = RuntimeError("Redis down")
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score")
 
         assert resp.status_code == 503
 
 
 # ── GET /immunity-score/history ────────────────────────────────────────────────
+
 
 class TestGetScoreHistory:
     def _make_history_row(self, days_ago: int = 0) -> dict:
@@ -132,7 +150,7 @@ class TestGetScoreHistory:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_history.return_value = [self._make_history_row(1)]
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/history?days=7")
 
         assert resp.status_code == 200
@@ -144,7 +162,7 @@ class TestGetScoreHistory:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_history.return_value = rows
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/history?days=7")
 
         data = resp.json()
@@ -157,7 +175,7 @@ class TestGetScoreHistory:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_history.return_value = []
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/history")
 
         assert resp.json()["points"] == []
@@ -168,7 +186,7 @@ class TestGetScoreHistory:
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
         mock_calc.get_history.return_value = []
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/history?days=999")
 
         assert resp.status_code == 422  # days > 365 is invalid
@@ -176,43 +194,57 @@ class TestGetScoreHistory:
 
 # ── GET /immunity-score/scenarios ──────────────────────────────────────────────
 
+
 class TestGetScenarioCoverage:
     def test_returns_200(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = True
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=0, recommended=True)
             for at in _CANONICAL_ATTACK_TYPES
         ]
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/scenarios")
 
         assert resp.status_code == 200
+        assert resp.json()["demo"] is True
 
     def test_response_lists_all_attack_types(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = False
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=2, recommended=False)
             for at in _CANONICAL_ATTACK_TYPES
         ]
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/scenarios")
 
         data = resp.json()
         assert len(data["attack_types"]) == len(_CANONICAL_ATTACK_TYPES)
 
     def test_coverage_fraction_in_range(self, client: TestClient) -> None:
-        from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
         from api.schemas.immunity_score import AttackTypeCoverage
+        from api.services.score_calculator import (
+            _CANONICAL_ATTACK_TYPES,
+            ScoreCalculator,
+        )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = False
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=1, recommended=False)
             for at in _CANONICAL_ATTACK_TYPES[:5]
@@ -221,7 +253,7 @@ class TestGetScenarioCoverage:
             for at in _CANONICAL_ATTACK_TYPES[5:]
         ]
 
-        with mock.patch("api.routers.immunity_score.get_calculator", return_value=mock_calc):
+        with _use_calculator(client, mock_calc):
             resp = client.get("/immunity-score/scenarios")
 
         frac = resp.json()["coverage_fraction"]
@@ -229,6 +261,7 @@ class TestGetScenarioCoverage:
 
 
 # ── JWT auth middleware ────────────────────────────────────────────────────────
+
 
 class TestJWTAuthMiddleware:
     def test_create_and_decode_token(self) -> None:
@@ -239,7 +272,7 @@ class TestJWTAuthMiddleware:
 
     def test_expired_token_raises(self) -> None:
         token = create_access_token("user-002", "tenant-xyz", expires_in_seconds=-1)
-        with pytest.raises(Exception):
+        with pytest.raises(pyjwt.ExpiredSignatureError):
             _decode_token(token)
 
     def test_exempt_paths_no_auth_required(self) -> None:

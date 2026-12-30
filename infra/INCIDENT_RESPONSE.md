@@ -302,8 +302,9 @@ curl -s http://api:8000/health | jq .dependencies
 
 **Step 1 — Check spend**
 ```bash
-curl -s http://api:8000/tenants/<tenant_id>/spend?days=7 | jq .
-curl -s http://api:8000/tenants/<tenant_id>/budget-alert | jq .
+# $TOKEN must come from the admin login
+curl -s "http://api:8000/tenants/<tenant_id>/spend?days=7" -H "Authorization: Bearer $TOKEN" | jq .
+curl -s http://api:8000/tenants/<tenant_id>/budget-alert -H "Authorization: Bearer $TOKEN" | jq .
 ```
 
 **Step 2 — Pause the most expensive DAG**

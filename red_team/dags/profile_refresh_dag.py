@@ -21,7 +21,8 @@ Schedule: Daily at 01:00 UTC (before model_retraining_trigger at 03:00).
 
 Tags: ["ml"] — runs independently of red_team DAGs.
 
-Hard Rules enforced: #3, #4
+Hard Rules enforced: #3, #4, #5 (RED_TEAM_ENABLED=false skips synthetic profiles;
+the refresh of real profiles still runs)
 """
 
 import os
@@ -30,7 +31,11 @@ from typing import Any
 from airflow.decorators import dag, task
 from airflow.utils.dates import days_ago
 
-from red_team.dags.shared.dag_utils import get_detection_recall_threshold
+from red_team.dags.shared.dag_utils import (
+    get_detection_recall_threshold,
+    get_red_team_enabled,
+    is_dry_run,
+)
 
 _STALENESS_DAYS: int = int(os.getenv("PROFILE_STALENESS_DAYS", "30"))
 _HIGH_ACTIVITY_THRESHOLD: int = int(
@@ -76,7 +81,8 @@ def profile_refresh_dag() -> None:
         """
         Identify accounts that need profile refresh:
           - Stale profiles (last_updated > PROFILE_STALENESS_DAYS ago).
-          - High-activity accounts (> PROFILE_HIGH_ACTIVITY_TX_THRESHOLD new transactions).
+          - High-activity accounts (> PROFILE_HIGH_ACTIVITY_TX_THRESHOLD new
+            transactions).
 
         Sprint 5: uses stub account list from env/config.
         Sprint 6: queries Neo4j for transaction counts per account.
@@ -86,6 +92,7 @@ def profile_refresh_dag() -> None:
             {stale_count, high_activity_count, candidate_tokens, total_profiles_checked}
         """
         import structlog
+
         from ml.embeddings.pii_tokenizer import PIITokenizer
 
         log = structlog.get_logger(__name__)
@@ -134,12 +141,12 @@ def profile_refresh_dag() -> None:
         Returns:
             {rebuilt_count, skipped_count, error_count, account_tokens_rebuilt}
         """
-        import random
         import structlog
+
         from ml.embeddings.profile_builder import ProfileBuilder
 
         log = structlog.get_logger(__name__)
-        builder = ProfileBuilder()
+        builder = ProfileBuilder(dry_run=is_dry_run())
         candidate_tokens = candidates.get("candidate_tokens", [])
 
         rebuilt: list[str] = []
@@ -203,10 +210,17 @@ def profile_refresh_dag() -> None:
             {injected_count, failed_count}
         """
         import structlog
+
         from ml.embeddings.synthetic_profile_injector import SyntheticProfileInjector
 
         log = structlog.get_logger(__name__)
-        injector = SyntheticProfileInjector()
+
+        # Hard Rule #5. Returns instead of skipping, so the health report still runs.
+        if not get_red_team_enabled():
+            log.warning("synthetic_profile_injection_blocked_by_kill_switch")
+            return {"injected_count": 0, "failed_count": 0}
+
+        injector = SyntheticProfileInjector(dry_run=is_dry_run())
 
         # Sprint 5 stub: generate representative scenarios for each attack type
         stub_scenarios = _generate_stub_scenarios()
@@ -285,9 +299,7 @@ def profile_refresh_dag() -> None:
             "synthetic_injection_failures": failed_injections,
             "detection_recall_threshold": recall_threshold,
             "health_status": (
-                "degraded"
-                if (error_count > 0 or failed_injections > 0)
-                else "healthy"
+                "degraded" if (error_count > 0 or failed_injections > 0) else "healthy"
             ),
         }
 

@@ -22,11 +22,15 @@ Usage:
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from ingestion.dry_run import resolve_dry_run
 from ml.embeddings.pii_tokenizer import PIITokenizer
+
+if TYPE_CHECKING:
+    from pinecone import Index
 
 log = structlog.get_logger(__name__)
 
@@ -60,7 +64,7 @@ class SyntheticProfileInjector:
     Args:
         openai_api_key: OpenAI API key. Falls back to `OPENAI_API_KEY` env var.
         pinecone_api_key: Pinecone API key. Falls back to `PINECONE_API_KEY` env var.
-        dry_run: If True, computes embeddings but does not upsert to Pinecone.
+        dry_run: If True, makes no paid embedding call and does not upsert to Pinecone.
         tokenizer: PIITokenizer instance for account ID tokenization.
     """
 
@@ -74,17 +78,13 @@ class SyntheticProfileInjector:
     ) -> None:
         self._openai_key = openai_api_key or os.getenv("OPENAI_API_KEY", "")
         self._pc_key = pinecone_api_key or os.getenv("PINECONE_API_KEY", "")
-        self._dry_run = (
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower() == "true"
-        )
+        self._dry_run = resolve_dry_run(dry_run)
         self._tokenizer = tokenizer or PIITokenizer()
         self._index: Any | None = None
 
     # ── Pinecone connection (lazy) ─────────────────────────────────────────────
 
-    def _get_index(self) -> Any:
+    def _get_index(self) -> "Index":
         if self._index is not None:
             return self._index
         try:
@@ -92,10 +92,10 @@ class SyntheticProfileInjector:
 
             pc = Pinecone(api_key=self._pc_key)
             self._index = pc.Index(_PINECONE_INDEX_SUSPICIOUS)
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "pinecone-client not installed. Run: pip install pinecone-client"
-            )
+            ) from exc
         return self._index
 
     # ── Embedding ──────────────────────────────────────────────────────────────
@@ -110,10 +110,10 @@ class SyntheticProfileInjector:
                 input=text,
             )
             return response.data[0].embedding
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "openai package not installed. Run: pip install openai"
-            )
+            ) from exc
 
     # ── Scenario → embedding text ──────────────────────────────────────────────
 
@@ -142,7 +142,9 @@ class SyntheticProfileInjector:
 
         signals = scenario.get("expected_detection_signals") or []
         if signals:
-            lines.append(f"expected detection signals: {', '.join(str(s) for s in signals)}")
+            lines.append(
+                f"expected detection signals: {', '.join(str(s) for s in signals)}"
+            )
 
         tx_pattern = scenario.get("transaction_pattern") or {}
         if isinstance(tx_pattern, dict):
@@ -160,7 +162,11 @@ class SyntheticProfileInjector:
         # Stringify any remaining keys
         for key, val in tx_pattern.items():
             if key not in {
-                "amount_range", "frequency", "channels", "structuring", "layering_hops"
+                "amount_range",
+                "frequency",
+                "channels",
+                "structuring",
+                "layering_hops",
             }:
                 lines.append(f"{key}: {val}")
 
@@ -179,7 +185,8 @@ class SyntheticProfileInjector:
         Embed a synthetic fraud scenario and upsert it to the suspicious-profiles index.
 
         Args:
-            scenario: Scenario dict from the attacker agent (ScenarioConfig.model_dump()).
+            scenario: Scenario dict from the attacker agent
+                (ScenarioConfig.model_dump()).
             dag_run_id: Optional DAG run ID for traceability.
             tenant_id: Tenant namespace for Pinecone isolation. Defaults to "default".
 
@@ -191,25 +198,6 @@ class SyntheticProfileInjector:
         profile_vector_id = f"synthetic_{scenario_id}"
 
         embedding_text = self._scenario_to_text(scenario)
-        vector = self._embed(embedding_text)
-
-        # Hard Rule #3: synthetic=true is mandatory
-        # Hard Rule #4: no raw account IDs; scenario_id is a UUID (not PII)
-        metadata: dict[str, Any] = {
-            "scenario_id": scenario_id,
-            "attack_type": attack_type,
-            "complexity": scenario.get("complexity", "medium"),
-            "target_segment": scenario.get("target_segment", "retail_banking"),
-            "label": "synthetic_fraud",
-            "synthetic": "true",   # Hard Rule #3
-            "origin": "red_team",
-            "tenant_id": tenant_id,
-            "injected_at_ms": int(time.time() * 1000),
-        }
-        if dag_run_id:
-            metadata["dag_run_id"] = dag_run_id
-
-        namespace = _pinecone_namespace(tenant_id)
 
         if self._dry_run:
             log.info(
@@ -217,7 +205,7 @@ class SyntheticProfileInjector:
                 scenario_id=scenario_id,
                 attack_type=attack_type,
                 tenant_id=tenant_id,
-                embedding_dim=len(vector),
+                embedding_text_length=len(embedding_text),
                 synthetic=True,
             )
             return InjectionResult(
@@ -228,9 +216,31 @@ class SyntheticProfileInjector:
                 dry_run=True,
             )
 
+        vector = self._embed(embedding_text)
+
+        # Hard Rule #3: synthetic=true is mandatory
+        # Hard Rule #4: no raw account IDs; scenario_id is a UUID (not PII)
+        metadata: dict[str, Any] = {
+            "scenario_id": scenario_id,
+            "attack_type": attack_type,
+            "complexity": scenario.get("complexity", "medium"),
+            "target_segment": scenario.get("target_segment", "retail_banking"),
+            "label": "synthetic_fraud",
+            "synthetic": "true",  # Hard Rule #3
+            "origin": "red_team",
+            "tenant_id": tenant_id,
+            "injected_at_ms": int(time.time() * 1000),
+        }
+        if dag_run_id:
+            metadata["dag_run_id"] = dag_run_id
+
+        namespace = _pinecone_namespace(tenant_id)
+
         try:
             index = self._get_index()
-            index.upsert(vectors=[(profile_vector_id, vector, metadata)], namespace=namespace)
+            index.upsert(
+                vectors=[(profile_vector_id, vector, metadata)], namespace=namespace
+            )
             log.info(
                 "synthetic_profile_upserted",
                 scenario_id=scenario_id,
@@ -289,7 +299,9 @@ class SyntheticProfileInjector:
             results.append(result)
         return results
 
-    def delete_scenario_profile(self, scenario_id: str, *, tenant_id: str = "default") -> bool:
+    def delete_scenario_profile(
+        self, scenario_id: str, *, tenant_id: str = "default"
+    ) -> bool:
         """
         Remove a synthetic profile from the index (e.g., for test cleanup).
 
@@ -327,5 +339,5 @@ class SyntheticProfileInjector:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

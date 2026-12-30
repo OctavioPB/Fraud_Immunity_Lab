@@ -16,11 +16,16 @@ Usage (from attacker agents):
         ...
 """
 
-import os
 import time
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import structlog
+
+from api.db.connection import get_database_url
+
+if TYPE_CHECKING:
+    from psycopg2.extensions import connection
 
 log = structlog.get_logger(__name__)
 
@@ -35,10 +40,7 @@ _MODEL_COST_PER_1K: dict[str, dict[str, float]] = {
 _DEFAULT_COST_PER_1K = {"prompt": 0.01, "completion": 0.03}
 
 _BUDGET_WARN_FRACTION: float = 0.80
-_POSTGRES_DSN: str = os.getenv(
-    "DATABASE_URL",
-    "postgresql://airflow:airflow@localhost:5432/airflow",
-)
+_POSTGRES_DSN: str = get_database_url()
 
 
 def estimate_cost_usd(
@@ -58,36 +60,10 @@ def estimate_cost_usd(
 class CostTracker:
     """Logs and queries per-tenant LLM spend against PostgreSQL."""
 
-    def _conn(self) -> Any:
+    def _conn(self) -> "connection":
         import psycopg2  # type: ignore[import]
 
         return psycopg2.connect(_POSTGRES_DSN)
-
-    def _ensure_table(self) -> None:
-        try:
-            conn = self._conn()
-            cur = conn.cursor()
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS llm_cost_log (
-                    id               SERIAL PRIMARY KEY,
-                    tenant_id        VARCHAR(64)  NOT NULL,
-                    model            VARCHAR(64)  NOT NULL,
-                    prompt_tokens    INTEGER      NOT NULL DEFAULT 0,
-                    completion_tokens INTEGER     NOT NULL DEFAULT 0,
-                    cost_usd         REAL         NOT NULL,
-                    dag_run_id       VARCHAR(128),
-                    recorded_at_ms   BIGINT       NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_llm_cost_tenant_time
-                    ON llm_cost_log (tenant_id, recorded_at_ms);
-                """
-            )
-            conn.commit()
-            cur.close()
-            conn.close()
-        except Exception as exc:
-            log.warning("cost_tracker_table_ensure_failed", error=str(exc))
 
     def log_cost(
         self,
@@ -106,7 +82,6 @@ class CostTracker:
         """
         cost = estimate_cost_usd(model, prompt_tokens, completion_tokens)
         try:
-            self._ensure_table()
             conn = self._conn()
             cur = conn.cursor()
             cur.execute(
@@ -146,26 +121,35 @@ class CostTracker:
 
         # Update Prometheus counters (best-effort — never block the pipeline)
         try:
-            from api.observability import LLM_COST_USD_TOTAL, LLM_TOKENS_TOTAL, LLM_CALLS_TOTAL  # noqa: PLC0415
+            from api.observability import (  # noqa: PLC0415
+                LLM_CALLS_TOTAL,
+                LLM_COST_USD_TOTAL,
+                LLM_TOKENS_TOTAL,
+            )
 
             LLM_COST_USD_TOTAL.labels(tenant_id=tenant_id, model=model).inc(cost)
-            LLM_TOKENS_TOTAL.labels(tenant_id=tenant_id, model=model, token_type="prompt").inc(prompt_tokens)
-            LLM_TOKENS_TOTAL.labels(tenant_id=tenant_id, model=model, token_type="completion").inc(completion_tokens)
+            LLM_TOKENS_TOTAL.labels(
+                tenant_id=tenant_id,
+                model=model,
+                token_type="prompt",  # noqa: S106 - metric label
+            ).inc(prompt_tokens)
+            LLM_TOKENS_TOTAL.labels(
+                tenant_id=tenant_id,
+                model=model,
+                token_type="completion",  # noqa: S106 - metric label
+            ).inc(completion_tokens)
             LLM_CALLS_TOTAL.labels(tenant_id=tenant_id, model=model).inc()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("metrics_update_failed", error=str(exc))
 
         return cost
 
     def get_monthly_spend(self, tenant_id: str) -> float:
-        """Return total USD spend for the current calendar month."""
+        """Return total USD spend for the current calendar month (UTC)."""
         try:
-            import datetime
-
-            now = datetime.datetime.utcnow()
-            month_start_ms = int(
-                datetime.datetime(now.year, now.month, 1).timestamp() * 1000
-            )
+            now = datetime.now(tz=UTC)
+            month_start = datetime(now.year, now.month, 1, tzinfo=UTC)
+            month_start_ms = int(month_start.timestamp() * 1000)
             conn = self._conn()
             cur = conn.cursor()
             cur.execute(
@@ -178,7 +162,9 @@ class CostTracker:
             conn.close()
             return float(row[0]) if row else 0.0
         except Exception as exc:
-            log.warning("monthly_spend_query_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "monthly_spend_query_failed", tenant_id=tenant_id, error=str(exc)
+            )
             return 0.0
 
     def check_budget_alert(
@@ -248,4 +234,9 @@ class CostTracker:
             }
         except Exception as exc:
             log.warning("spend_summary_failed", tenant_id=tenant_id, error=str(exc))
-            return {"tenant_id": tenant_id, "days": days, "total_usd": 0.0, "by_model": []}
+            return {
+                "tenant_id": tenant_id,
+                "days": days,
+                "total_usd": 0.0,
+                "by_model": [],
+            }

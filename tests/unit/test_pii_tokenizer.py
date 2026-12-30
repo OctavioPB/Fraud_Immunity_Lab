@@ -7,12 +7,33 @@ Pinecone call. Tests use a fixed secret to ensure determinism.
 
 import pytest
 
-from ml.embeddings.pii_tokenizer import PIITokenizer, TokenizationReport
+from ml.embeddings.pii_tokenizer import PIITokenizer
 
 
 @pytest.fixture
 def tokenizer() -> PIITokenizer:
     return PIITokenizer(secret=b"test-secret-key-for-unit-tests")
+
+
+class TestSecret:
+    @pytest.mark.parametrize(
+        "value", [None, "", "  ", PIITokenizer._PUBLISHED_SECRET.decode()]
+    )
+    def test_unusable_secret_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, value: str | None
+    ) -> None:
+        monkeypatch.delenv("PII_TOKEN_SECRET", raising=False)
+        if value is not None:
+            monkeypatch.setenv("PII_TOKEN_SECRET", value)
+            with pytest.raises(RuntimeError, match="PII_TOKEN_SECRET"):
+                PIITokenizer(secret=value.encode())
+        with pytest.raises(RuntimeError, match="PII_TOKEN_SECRET"):
+            PIITokenizer()
+
+    def test_private_secret_is_used(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("PII_TOKEN_SECRET", "own")
+        assert PIITokenizer().tokenize("a") == PIITokenizer(b"own").tokenize("a")
+        assert PIITokenizer().tokenize("a") != PIITokenizer(b"other").tokenize("a")
 
 
 class TestTokenize:

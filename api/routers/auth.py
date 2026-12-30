@@ -15,16 +15,40 @@ import structlog
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
-from api.middleware.auth import create_access_token
+from api.middleware.auth import ADMIN_SCOPE, create_access_token
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 # In production, replace with a proper identity provider.
 # Credentials are read from environment variables.
-_DEMO_USERS: dict[str, str] = {
-    "admin": os.getenv("DASHBOARD_ADMIN_PASSWORD", "fraud-lab-2024"),
-}
+#
+# The first default was published in this public repository, so it is refused too.
+_PUBLISHED_DEFAULTS: frozenset[str] = frozenset({"fraud-lab-2024"})
+
+
+def _load_users() -> dict[str, str]:
+    """Without a usable password there is no account, so no login can succeed."""
+    password = os.getenv("DASHBOARD_ADMIN_PASSWORD", "")
+    if not password.strip() or password in _PUBLISHED_DEFAULTS:
+        return {}
+    return {"admin": password}
+
+
+_DEMO_USERS: dict[str, str] = _load_users()
+
+
+def require_login_configured() -> None:
+    """Called at startup, so a missing password is noticed before anyone signs in."""
+    if not _DEMO_USERS:
+        raise RuntimeError(
+            "DASHBOARD_ADMIN_PASSWORD is not set, or is the old published default. "
+            "Set your own password in .env and start the API again."
+        )
+
+
+# Accounts that may manage every tenant. Any other account gets no such access.
+_ADMIN_USERS: frozenset[str] = frozenset({"admin"})
 
 
 class TokenRequest(BaseModel):
@@ -35,7 +59,7 @@ class TokenRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105 - OAuth scheme name
     tenant_id: str
 
 
@@ -62,11 +86,12 @@ async def issue_token(body: TokenRequest) -> TokenResponse:
     token = create_access_token(
         subject=body.username,
         tenant_id=body.tenant_id,
+        scopes=[ADMIN_SCOPE] if body.username in _ADMIN_USERS else [],
         expires_in_seconds=8 * 3600,
     )
     log.info("auth_token_issued", username=body.username, tenant_id=body.tenant_id)
     return TokenResponse(
         access_token=token,
-        token_type="bearer",
+        token_type="bearer",  # noqa: S106 - OAuth scheme name
         tenant_id=body.tenant_id,
     )

@@ -23,14 +23,13 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from api.schemas.immunity_score import (
-    AttackTypeCoverage,
     ImmunityScoreResponse,
     ScenarioCoverageResponse,
     ScoreComponents,
     ScoreHistoryPoint,
     ScoreHistoryResponse,
 )
-from api.services.score_calculator import ScoreCalculator, _CANONICAL_ATTACK_TYPES
+from api.services.score_calculator import _CANONICAL_ATTACK_TYPES, ScoreCalculator
 
 log = structlog.get_logger(__name__)
 
@@ -49,7 +48,11 @@ def get_calculator() -> ScoreCalculator:
     return _calculator
 
 
+CalculatorDep = Annotated[ScoreCalculator, Depends(get_calculator)]
+
+
 # ── Dependency: tenant_id from request state ──────────────────────────────────
+
 
 def get_tenant_id(request: Request) -> str:
     """
@@ -65,6 +68,7 @@ def get_tenant_id(request: Request) -> str:
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
+
 @router.get(
     "",
     response_model=ImmunityScoreResponse,
@@ -76,7 +80,7 @@ def get_tenant_id(request: Request) -> str:
 )
 async def get_immunity_score(
     request: Request,
-    calculator: ScoreCalculator = Depends(get_calculator),
+    calculator: CalculatorDep,
 ) -> ImmunityScoreResponse:
     tenant_id = get_tenant_id(request)
     t0 = time.time()
@@ -92,7 +96,7 @@ async def get_immunity_score(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Score computation temporarily unavailable. Retry in a moment.",
-        )
+        ) from exc
 
     elapsed = time.time() - t0
     if not cache_hit:
@@ -100,8 +104,8 @@ async def get_immunity_score(
             from api.observability import SCORE_COMPUTATION_SECONDS  # noqa: PLC0415
 
             SCORE_COMPUTATION_SECONDS.labels(tenant_id=tenant_id).observe(elapsed)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("metrics_update_failed", error=str(exc))
 
     components = ScoreComponents(**payload["components"])
 
@@ -112,6 +116,7 @@ async def get_immunity_score(
         computed_at_ms=payload["computed_at_ms"],
         cache_hit=cache_hit,
         version=payload.get("version", "1.0"),
+        demo=payload.get("demo", False),
     )
 
 
@@ -126,8 +131,10 @@ async def get_immunity_score(
 )
 async def get_score_history(
     request: Request,
-    days: Annotated[int, Query(ge=1, le=365, description="Lookback window in days")] = 30,
-    calculator: ScoreCalculator = Depends(get_calculator),
+    calculator: CalculatorDep,
+    days: Annotated[
+        int, Query(ge=1, le=365, description="Lookback window in days")
+    ] = 30,
 ) -> ScoreHistoryResponse:
     tenant_id = get_tenant_id(request)
 
@@ -142,7 +149,7 @@ async def get_score_history(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="History unavailable. Check PostgreSQL connectivity.",
-        )
+        ) from exc
 
     points: list[ScoreHistoryPoint] = []
     for row in rows:
@@ -173,18 +180,20 @@ async def get_score_history(
     response_model=ScenarioCoverageResponse,
     summary="Get scenario coverage report",
     description=(
-        "Lists all canonical attack types with their detection recall and Hard Rule #6 status. "
+        "Lists all canonical attack types with their detection recall and Hard "
+        "Rule #6 status. "
         "Highlights untested attack types and recommends which to run next."
     ),
 )
 async def get_scenario_coverage(
     request: Request,
-    calculator: ScoreCalculator = Depends(get_calculator),
+    calculator: CalculatorDep,
 ) -> ScenarioCoverageResponse:
     tenant_id = get_tenant_id(request)
 
     try:
         attack_types = calculator.build_scenario_coverage(tenant_id)
+        demo = calculator.has_demo_data(tenant_id)
     except Exception as exc:
         log.error(
             "scenario_coverage_endpoint_error",
@@ -194,7 +203,7 @@ async def get_scenario_coverage(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Coverage report temporarily unavailable.",
-        )
+        ) from exc
 
     tested = [at for at in attack_types if at.scenario_count > 0]
     untested = [at for at in attack_types if at.scenario_count == 0]
@@ -210,6 +219,7 @@ async def get_scenario_coverage(
         coverage_fraction=round(coverage_fraction, 4),
         attack_types=attack_types,
         generated_at_ms=int(time.time() * 1000),
+        demo=demo,
     )
 
 
@@ -218,13 +228,14 @@ async def get_scenario_coverage(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Invalidate score cache",
     description=(
-        "Force cache invalidation so the next GET /immunity-score recomputes fresh data. "
+        "Force cache invalidation so the next GET /immunity-score recomputes fresh "
+        "data. "
         "Called automatically by attack_orchestrator after a completed DAG run."
     ),
 )
 async def invalidate_cache(
     request: Request,
-    calculator: ScoreCalculator = Depends(get_calculator),
+    calculator: CalculatorDep,
 ) -> None:
     tenant_id = get_tenant_id(request)
     calculator.invalidate_cache(tenant_id)

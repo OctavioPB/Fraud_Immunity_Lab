@@ -28,7 +28,14 @@ class TestNodeLabels:
         assert NodeLabel.TRANSACTION == "Transaction"
 
     def test_all_labels_pascal_case(self) -> None:
-        for attr in ("ACCOUNT", "TRANSACTION", "DEVICE", "MERCHANT", "IP_ADDRESS", "FRAUD_RING"):
+        for attr in (
+            "ACCOUNT",
+            "TRANSACTION",
+            "DEVICE",
+            "MERCHANT",
+            "IP_ADDRESS",
+            "FRAUD_RING",
+        ):
             label = getattr(NodeLabel, attr)
             assert label[0].isupper(), f"{label} is not PascalCase"
 
@@ -38,7 +45,13 @@ class TestRelTypes:
         assert RelType.SENT_TO == "SENT_TO"
 
     def test_all_rel_types_screaming_snake_case(self) -> None:
-        for attr in ("SENT_TO", "LOGGED_IN_FROM", "USED_DEVICE", "TRANSACTED_AT", "INCLUDES"):
+        for attr in (
+            "SENT_TO",
+            "LOGGED_IN_FROM",
+            "USED_DEVICE",
+            "TRANSACTED_AT",
+            "INCLUDES",
+        ):
             rel = getattr(RelType, attr)
             assert rel == rel.upper(), f"{rel} is not SCREAMING_SNAKE_CASE"
             assert " " not in rel
@@ -102,9 +115,9 @@ class TestGraphDBLoadQuery:
             if "louvain_project" in cypher_file.name:
                 continue
             # Ensure no f-string-style or %-style interpolation
-            assert "%" not in content.replace("//", ""), (
-                f"{cypher_file.name} contains %-style interpolation"
-            )
+            assert "%" not in content.replace(
+                "//", ""
+            ), f"{cypher_file.name} contains %-style interpolation"
 
 
 class TestQueriesNoPIIInterpolation:
@@ -129,3 +142,26 @@ class TestQueriesNoPIIInterpolation:
         query = GraphDB.load_query("get_fraud_rings.cypher")
         assert "$min_risk_score" in query
         assert "$since_ms" in query
+
+
+class TestTenantScopedIds:
+    """IDs are unique per tenant, so a lookup by ID alone can cross tenants."""
+
+    def test_nodes_are_never_matched_by_id_alone(self) -> None:
+        root = _QUERIES_DIR.parents[2]
+        files = [*_QUERIES_DIR.glob("*.cypher"), root / "api" / "routers" / "admin.py"]
+        node = re.compile(
+            r"\(\w*:(?:Account|Transaction|Device|Merchant|FraudRing)\s*\{([^}]*)\}"
+        )
+        found = [
+            (f.name, props)
+            for f in files
+            for props in node.findall(f.read_text(encoding="utf-8"))
+        ]
+        assert found
+        assert [item for item in found if "tenant_id" not in item[1]] == []
+
+    def test_seed_reads_the_same_constraints_file(self) -> None:
+        seed = (_QUERIES_DIR.parents[2] / "infra" / "seed.sh").read_text("utf-8")
+        assert "/queries/constraints.cypher" in seed
+        assert "CREATE CONSTRAINT" not in seed

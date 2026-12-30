@@ -23,11 +23,15 @@ any call to OpenAI or Pinecone.
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from ingestion.dry_run import resolve_dry_run
 from ml.embeddings.pii_tokenizer import PIITokenizer
+
+if TYPE_CHECKING:
+    from pinecone import Index
 
 log = structlog.get_logger(__name__)
 
@@ -59,7 +63,7 @@ class ProfileBuilder:
         openai_api_key: OpenAI API key. Falls back to `OPENAI_API_KEY` env var.
         pinecone_api_key: Pinecone API key. Falls back to `PINECONE_API_KEY` env var.
         pinecone_environment: Pinecone environment. Falls back to env var.
-        dry_run: If True, computes embeddings but does not upsert to Pinecone.
+        dry_run: If True, makes no paid embedding call and does not upsert to Pinecone.
         tokenizer: PIITokenizer instance. A default instance is created if not provided.
     """
 
@@ -75,17 +79,13 @@ class ProfileBuilder:
         self._openai_key = openai_api_key or os.getenv("OPENAI_API_KEY", "")
         self._pc_key = pinecone_api_key or os.getenv("PINECONE_API_KEY", "")
         self._pc_env = pinecone_environment or os.getenv("PINECONE_ENVIRONMENT", "")
-        self._dry_run = (
-            dry_run
-            if dry_run is not None
-            else os.getenv("SYNTHETIC_INJECTION_DRY_RUN", "false").strip().lower() == "true"
-        )
+        self._dry_run = resolve_dry_run(dry_run)
         self._tokenizer = tokenizer or PIITokenizer()
         self._index: Any | None = None  # lazy Pinecone index handle
 
     # ── Pinecone connection (lazy) ─────────────────────────────────────────────
 
-    def _get_index(self) -> Any:
+    def _get_index(self) -> "Index":
         if self._index is not None:
             return self._index
         try:
@@ -93,10 +93,10 @@ class ProfileBuilder:
 
             pc = Pinecone(api_key=self._pc_key)
             self._index = pc.Index(_PINECONE_INDEX_CLEAN)
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "pinecone-client not installed. Run: pip install pinecone-client"
-            )
+            ) from exc
         return self._index
 
     # ── Embedding ──────────────────────────────────────────────────────────────
@@ -112,10 +112,10 @@ class ProfileBuilder:
                 input=text,
             )
             return response.data[0].embedding
-        except ImportError:
+        except ImportError as exc:
             raise RuntimeError(
                 "openai package not installed. Run: pip install openai"
-            )
+            ) from exc
 
     # ── Profile statistics computation ────────────────────────────────────────
 
@@ -141,7 +141,9 @@ class ProfileBuilder:
         n = len(amounts)
 
         avg_amount = sum(amounts) / n
-        median_amount = amounts[n // 2] if n % 2 else (amounts[n // 2 - 1] + amounts[n // 2]) / 2
+        median_amount = (
+            amounts[n // 2] if n % 2 else (amounts[n // 2 - 1] + amounts[n // 2]) / 2
+        )
         max_amount = amounts[-1]
 
         # Channel distribution
@@ -199,6 +201,13 @@ class ProfileBuilder:
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
+    def profile_vector(
+        self, account_token: str, transactions: list[dict[str, Any]]
+    ) -> list[float]:
+        """Return the profile of a tokenized account without storing it."""
+        stats = self.compute_behavioral_stats(transactions)
+        return self._embed(self._tokenizer.build_embedding_text(account_token, stats))
+
     def build_profile(
         self,
         account_id: str,
@@ -237,6 +246,23 @@ class ProfileBuilder:
             )
 
         embedding_text = self._tokenizer.build_embedding_text(account_token, stats)
+
+        if self._dry_run:
+            log.info(
+                "profile_build_dry_run",
+                account_token=account_token,
+                tenant_id=tenant_id,
+                transaction_count=transaction_count,
+                embedding_text_length=len(embedding_text),
+            )
+            return ProfileUpsertResult(
+                account_token=account_token,
+                label="legitimate",
+                upserted=False,
+                dry_run=True,
+                transaction_count=transaction_count,
+            )
+
         vector = self._embed(embedding_text)
 
         metadata: dict[str, Any] = {
@@ -247,26 +273,12 @@ class ProfileBuilder:
             "tenant_id": tenant_id,
         }
 
-        if self._dry_run:
-            log.info(
-                "profile_build_dry_run",
-                account_token=account_token,
-                tenant_id=tenant_id,
-                transaction_count=transaction_count,
-                embedding_dim=len(vector),
-            )
-            return ProfileUpsertResult(
-                account_token=account_token,
-                label="legitimate",
-                upserted=False,
-                dry_run=True,
-                transaction_count=transaction_count,
-            )
-
         namespace = _pinecone_namespace(tenant_id)
         try:
             index = self._get_index()
-            index.upsert(vectors=[(account_token, vector, metadata)], namespace=namespace)
+            index.upsert(
+                vectors=[(account_token, vector, metadata)], namespace=namespace
+            )
             log.info(
                 "profile_upserted",
                 account_token=account_token,
@@ -400,5 +412,5 @@ class ProfileBuilder:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

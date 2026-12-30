@@ -5,14 +5,23 @@ Verifies kill-switch logic, budget cap reading, and connection fallbacks
 all without requiring a running Airflow instance.
 """
 
+import sys
+import unittest.mock as mock
+
 import pytest
 
+from ingestion.dry_run import resolve_dry_run
+from ingestion.producers.synthetic_producer import SyntheticProducer
+from ml.embeddings.profile_builder import ProfileBuilder
+from ml.embeddings.synthetic_profile_injector import SyntheticProfileInjector
+from red_team.agents.audit import AuditProducer
 from red_team.dags.shared.dag_utils import (
     assert_red_team_enabled,
     get_budget_cap_usd,
     get_detection_recall_threshold,
     get_red_team_enabled,
     is_dry_run,
+    post_webhook,
 )
 
 
@@ -55,6 +64,7 @@ class TestAssertRedTeamEnabled:
         monkeypatch.setenv("RED_TEAM_ENABLED", "false")
         try:
             from airflow.exceptions import AirflowSkipException
+
             with pytest.raises(AirflowSkipException):
                 assert_red_team_enabled()
         except ImportError:
@@ -93,3 +103,79 @@ class TestIsDryRun:
     def test_true_when_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
         assert is_dry_run() is True
+
+
+class TestDryRunValues:
+    """Only "false" may send events live. Every reader shares the same rule."""
+
+    @pytest.mark.parametrize("value", ["1", "yes", "on", "ture", "", "0", " TRUE "])
+    def test_anything_else_is_dry(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", value)
+        assert is_dry_run() is True
+        assert SyntheticProducer()._dry_run is True
+        assert AuditProducer()._dry_run is True
+        assert ProfileBuilder()._dry_run is True
+        assert SyntheticProfileInjector()._dry_run is True
+        with mock.patch(_READ, return_value=value):
+            assert is_dry_run() is True
+
+    @pytest.mark.parametrize("value", ["false", " False "])
+    def test_false_is_live(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", value)
+        assert is_dry_run() is False
+        assert resolve_dry_run() is False
+
+    def test_unset_is_live(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("SYNTHETIC_INJECTION_DRY_RUN")
+        assert is_dry_run() is False
+
+
+_READ = "red_team.dags.shared.dag_utils._read_airflow_variable"
+
+
+class TestUnreadableFlags:
+    """An outage must never start attacks or turn a dry run into a live one."""
+
+    def test_red_team_is_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        with mock.patch(_READ, side_effect=ConnectionError("database down")):
+            assert get_red_team_enabled() is False
+
+    def test_dry_run_is_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "false")
+        with mock.patch(_READ, side_effect=ConnectionError("database down")):
+            assert is_dry_run() is True
+
+    def test_airflow_value_beats_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        with mock.patch(_READ, return_value="false"):
+            assert get_red_team_enabled() is False
+
+    def test_failing_backend_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        backend = mock.Mock()
+        backend.get_variable.side_effect = ConnectionError("database down")
+        for name in ("airflow", "airflow.models", "airflow.utils.session"):
+            monkeypatch.setitem(sys.modules, name, mock.MagicMock())
+        config = mock.Mock(ensure_secrets_loaded=lambda: [backend])
+        monkeypatch.setitem(sys.modules, "airflow.configuration", config)
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        assert get_red_team_enabled() is False
+
+
+class TestPostWebhook:
+    def test_rejects_non_http_url(self) -> None:
+        with (
+            mock.patch("urllib.request.urlopen") as urlopen,
+            pytest.raises(ValueError, match="http"),
+        ):
+            post_webhook("file:///etc/passwd", {"text": "hi"})
+        urlopen.assert_not_called()
+
+    def test_posts_json(self) -> None:
+        with mock.patch("urllib.request.urlopen") as urlopen:
+            post_webhook("https://hooks.example.com/x", {"text": "hi"})
+        request = urlopen.call_args.args[0]
+        assert request.get_method() == "POST"
+        assert request.data == b'{"text": "hi"}'

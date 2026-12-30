@@ -14,7 +14,7 @@ clients and external systems can trace distributed calls.
 
 import time
 import uuid
-from typing import Callable
+from collections.abc import Callable
 
 import structlog
 from fastapi import Request, Response
@@ -42,9 +42,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        correlation_id = (
-            request.headers.get("X-Request-ID") or str(uuid.uuid4())
-        )
+        correlation_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         request.state.correlation_id = correlation_id
 
         start_ms = time.monotonic() * 1000

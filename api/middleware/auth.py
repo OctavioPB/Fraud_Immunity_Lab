@@ -19,14 +19,16 @@ Exempted paths (no auth required):
 
 403 Forbidden:
   - Token valid but missing required `tenant_id` claim
+  - Route needs administrator access and the token lacks it (`require_admin`)
 """
 
 import os
+import secrets
 import time
-from typing import Callable
+from collections.abc import Callable
 
 import structlog
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
@@ -34,7 +36,33 @@ from starlette.types import ASGIApp
 log = structlog.get_logger(__name__)
 
 _JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256")
-_SECRET_KEY: str = os.getenv("API_SECRET_KEY", "dev-only-secret-change-in-production")
+
+# Earlier defaults, published in this public repository. Anyone could sign with them.
+_PUBLISHED_KEYS: frozenset[str] = frozenset(
+    {
+        "dev-only-secret-change-in-production",
+        "local-dev-secret-change-in-prod",
+        "local-dev-secret-key-change-in-prod",
+    }
+)
+
+
+def _read_signing_key() -> str | None:
+    """Return API_SECRET_KEY, or None if it is missing or was published."""
+    key = os.getenv("API_SECRET_KEY", "").strip()
+    return None if not key or key in _PUBLISHED_KEYS else key
+
+
+_CONFIGURED_KEY: str | None = _read_signing_key()
+
+# The random key keeps forged tokens invalid where the startup check does not run
+_SECRET_KEY: str = _CONFIGURED_KEY or secrets.token_hex(32)
+
+# A ticket travels in a URL, which may be logged, so it opens the feed and nothing else
+ALERT_STREAM_SCOPE = "alerts:stream"
+
+# Allows managing every tenant, not only the one in the token
+ADMIN_SCOPE = "tenants:admin"
 
 _EXEMPT_PATHS: frozenset[str] = frozenset(
     {
@@ -49,6 +77,15 @@ _EXEMPT_PATHS: frozenset[str] = frozenset(
 )
 
 
+def require_signing_key() -> None:
+    """Called at startup: a known key would let anyone create an admin token."""
+    if _CONFIGURED_KEY is None:
+        raise RuntimeError(
+            "API_SECRET_KEY is not set, or is an old published default. "
+            "Set a private one in .env (openssl rand -hex 32) and start the API again."
+        )
+
+
 def _decode_token(token: str) -> dict:
     """
     Decode and validate a HS256 JWT.
@@ -58,10 +95,8 @@ def _decode_token(token: str) -> dict:
     """
     try:
         import jwt as pyjwt  # type: ignore[import]
-    except ImportError:
-        raise RuntimeError(
-            "PyJWT not installed. Run: pip install PyJWT"
-        )
+    except ImportError as exc:
+        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT") from exc
 
     payload = pyjwt.decode(
         token,
@@ -97,7 +132,7 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             request.state.token_payload = {
                 "sub": "dev-user",
                 "tenant_id": "default",
-                "scopes": ["read", "write"],
+                "scopes": ["read", "write", ADMIN_SCOPE],
             }
             return await call_next(request)
 
@@ -108,7 +143,12 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
         if not auth_header.startswith("Bearer "):
             return JSONResponse(
                 status_code=401,
-                content={"detail": "Authorization header missing or malformed. Expected: Bearer <token>"},
+                content={
+                    "detail": (
+                        "Authorization header missing or malformed. "
+                        "Expected: Bearer <token>"
+                    )
+                },
             )
 
         token = auth_header.removeprefix("Bearer ").strip()
@@ -137,8 +177,27 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
                 content={"detail": "Invalid or expired token."},
             )
 
+        if ALERT_STREAM_SCOPE in payload.get("scopes", []):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "An alert feed ticket cannot be used here."},
+            )
+
         request.state.token_payload = payload
         return await call_next(request)
+
+
+def require_admin(request: Request) -> None:
+    """Route dependency: reject callers whose token lacks administrator access."""
+    payload = getattr(request.state, "token_payload", None) or {}
+    if ADMIN_SCOPE not in payload.get("scopes", []):
+        log.warning(
+            "admin_access_denied",
+            path=request.url.path,
+            subject=payload.get("sub"),
+            tenant_id=payload.get("tenant_id"),
+        )
+        raise HTTPException(status_code=403, detail="Administrator access required.")
 
 
 def create_access_token(
@@ -156,8 +215,8 @@ def create_access_token(
     """
     try:
         import jwt as pyjwt  # type: ignore[import]
-    except ImportError:
-        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT")
+    except ImportError as exc:
+        raise RuntimeError("PyJWT not installed. Run: pip install PyJWT") from exc
 
     now = int(time.time())
     payload = {

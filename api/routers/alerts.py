@@ -1,110 +1,120 @@
 """
-alerts router — WebSocket endpoint for the real-time detection alert feed.
+alerts router — real-time detection alert feed.
 
-WS /ws/alerts?tenant_id=<id>
-    Streams detection alerts as JSON messages.
-    Reads from Redis pub/sub channel `alerts:{tenant_id}` when available.
-    Falls back to synthetic demo alerts (for dev/demo) when Redis is unavailable.
+POST /ws/ticket
+    Exchanges the caller's login for a ticket that is valid for 60 seconds.
+    Browsers cannot send an Authorization header when opening a WebSocket.
 
-This endpoint is exempt from JWTAuthMiddleware (WebSocket browser clients cannot
-send Authorization headers). Dashboard access is protected by Next.js middleware.
+WS /ws/alerts?ticket=<ticket>
+    Sends {"type": "ready"}, then recent alerts, then new ones as they arrive.
+    Alerts come from the Redis stream `alerts:{tenant_id}`, which is filled by
+    ingestion/consumers/alert_consumer.py. The tenant comes from the ticket.
+
+When Redis is unavailable the socket closes with code 1013 (try again later).
+The feed never invents alerts.
 """
 
 import asyncio
-import json
 import os
-import random
-import time
-from typing import Any
 
+import redis.asyncio as redis
 import structlog
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from redis.exceptions import RedisError
+
+from api.middleware.auth import (
+    ALERT_STREAM_SCOPE,
+    _decode_token,
+    create_access_token,
+)
+from api.routers.immunity_score import get_tenant_id
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/ws", tags=["Alerts"])
 
-_ATTACK_TYPES: list[str] = [
-    "phishing",
-    "money_laundering",
-    "account_takeover",
-    "credential_stuffing",
-    "smurfing",
-    "card_fraud",
-    "synthetic_identity",
-    "first_party_fraud",
-    "mule_account",
-    "friendly_fraud",
-]
-_ALERT_INTERVAL_S: float = float(os.getenv("ALERT_FEED_INTERVAL_S", "4.0"))
-_REDIS_CHANNEL_PREFIX: str = "alerts"
+_TICKET_SECONDS = 60
+_HISTORY = 50
+_BLOCK_MS = 15_000
+_CLOSE_UNAUTHORIZED = 1008
+_CLOSE_UNAVAILABLE = 1013
+
+
+@router.post("/ticket", summary="Get a short-lived ticket for the alert feed")
+def create_ticket(request: Request) -> dict[str, str]:
+    ticket = create_access_token(
+        subject="alert-feed",
+        tenant_id=get_tenant_id(request),
+        scopes=[ALERT_STREAM_SCOPE],
+        expires_in_seconds=_TICKET_SECONDS,
+    )
+    return {"ticket": ticket}
+
+
+def _tenant_from_ticket(ticket: str | None) -> str | None:
+    """Return the ticket's tenant, or None when the ticket is not acceptable."""
+    if os.getenv("JWT_AUTH_ENABLED", "true").strip().lower() != "true":
+        return "default"  # local development, same as JWTAuthMiddleware
+    try:
+        payload = _decode_token(ticket or "")
+    except Exception as exc:
+        log.warning("alert_ws_ticket_rejected", reason=type(exc).__name__)
+        return None
+    if ALERT_STREAM_SCOPE not in payload.get("scopes", []):
+        log.warning("alert_ws_ticket_rejected", reason="missing scope")
+        return None
+    return payload["tenant_id"]
 
 
 @router.websocket("/alerts")
-async def alert_feed(
-    websocket: WebSocket,
-    tenant_id: str = Query(default="default"),
-) -> None:
+async def alert_feed(websocket: WebSocket, ticket: str | None = None) -> None:
+    tenant_id = _tenant_from_ticket(ticket)
+    if tenant_id is None:
+        await websocket.close(code=_CLOSE_UNAUTHORIZED)
+        return
+
     await websocket.accept()
     log.info("alert_ws_connected", tenant_id=tenant_id)
-    try:
-        redis_client = _try_redis()
-        if redis_client is not None:
-            await _stream_from_redis(websocket, redis_client, tenant_id)
-        else:
-            await _stream_demo(websocket, tenant_id)
-    except WebSocketDisconnect:
-        log.info("alert_ws_disconnected", tenant_id=tenant_id)
-    except Exception as exc:
-        log.error("alert_ws_error", tenant_id=tenant_id, error=str(exc))
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+
+    # Sending alone does not notice a closed browser tab while no alerts arrive
+    tasks = {
+        asyncio.create_task(_stream(websocket, tenant_id)),
+        asyncio.create_task(_until_disconnected(websocket)),
+    }
+    done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+
+    error = next((task.exception() for task in done if task.exception()), None)
+    if isinstance(error, RedisError | OSError):
+        log.error("alert_ws_redis_unavailable", tenant_id=tenant_id, error=str(error))
+        await websocket.close(code=_CLOSE_UNAVAILABLE)
+    elif error is not None and not isinstance(error, WebSocketDisconnect):
+        raise error
+    log.info("alert_ws_disconnected", tenant_id=tenant_id)
 
 
-def _try_redis() -> Any:
-    try:
-        import redis as redis_lib  # type: ignore[import]
-
-        r = redis_lib.from_url(
-            os.getenv("REDIS_URL", "redis://localhost:6379/0"),
-            decode_responses=True,
-            socket_connect_timeout=1,
-        )
-        r.ping()
-        return r
-    except Exception:
-        return None
-
-
-async def _stream_from_redis(websocket: WebSocket, r: Any, tenant_id: str) -> None:
-    channel = f"{_REDIS_CHANNEL_PREFIX}:{tenant_id}"
-    pubsub = r.pubsub()
-    pubsub.subscribe(channel)
-    log.info("alert_ws_redis_subscribed", channel=channel)
-    while True:
-        msg = pubsub.get_message(ignore_subscribe_messages=True, timeout=0.1)
-        if msg and msg["type"] == "message":
-            await websocket.send_text(msg["data"])
-        else:
-            await asyncio.sleep(0.1)
+async def _stream(websocket: WebSocket, tenant_id: str) -> None:
+    key = f"alerts:{tenant_id}"
+    client = redis.from_url(
+        os.getenv("REDIS_URL", "redis://localhost:6379/0"),
+        decode_responses=True,
+        socket_connect_timeout=5,  # "localhost" on Windows needs over 2 s
+    )
+    async with client:
+        recent = await client.xrevrange(key, count=_HISTORY)
+        await websocket.send_json({"type": "ready"})
+        last_id = "0-0"
+        entries = list(reversed(recent))
+        while True:
+            for entry_id, fields in entries:
+                await websocket.send_text(fields["data"])
+                last_id = entry_id
+            reply = await client.xread({key: last_id}, block=_BLOCK_MS)
+            entries = reply[0][1] if reply else []
 
 
-async def _stream_demo(websocket: WebSocket, tenant_id: str) -> None:
-    log.info("alert_ws_demo_mode", tenant_id=tenant_id)
-    while True:
-        severities = ["high", "medium", "low"]
-        weights = [0.15, 0.40, 0.45]
-        severity = random.choices(severities, weights=weights)[0]
-        alert: dict[str, Any] = {
-            "alert_id": f"alert-{int(time.time() * 1000)}-{random.randint(1000, 9999)}",
-            "attack_type": random.choice(_ATTACK_TYPES),
-            "severity": severity,
-            "risk_score": round(random.uniform(0.55, 0.99), 3),
-            "account_token": f"tok_{random.randint(0x10000000, 0xFFFFFFFF):08x}",
-            "detected_at_ms": int(time.time() * 1000),
-            "synthetic": True,
-            "tenant_id": tenant_id,
-        }
-        await websocket.send_text(json.dumps(alert))
-        await asyncio.sleep(_ALERT_INTERVAL_S)
+async def _until_disconnected(websocket: WebSocket) -> None:
+    """Messages from the client are ignored: this feed only sends."""
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass

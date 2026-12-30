@@ -13,10 +13,11 @@ import pytest
 
 from api.schemas.immunity_score import ScoreComponents
 from api.services.score_calculator import (
+    _CANONICAL_ATTACK_TYPES,
     ScoreCalculator,
     ScoreInputs,
-    _CANONICAL_ATTACK_TYPES,
 )
+from tests.unit.fakes import FakeRedis
 
 
 def _make_inputs(
@@ -27,12 +28,20 @@ def _make_inputs(
     attack_types_tested: set | None = None,
 ) -> ScoreInputs:
     return ScoreInputs(
-        attack_type_recalls=detection_recalls or {at: 0.95 for at in _CANONICAL_ATTACK_TYPES},
+        attack_type_recalls=(
+            detection_recalls
+            if detection_recalls is not None
+            else {at: 0.95 for at in _CANONICAL_ATTACK_TYPES}
+        ),
         false_positive_rate=fp_rate,
         total_legitimate_evaluated=500,
         total_profiles=total_profiles,
         fresh_profiles=fresh_profiles,
-        attack_types_tested_30d=attack_types_tested or set(_CANONICAL_ATTACK_TYPES),
+        attack_types_tested_30d=(
+            attack_types_tested
+            if attack_types_tested is not None
+            else set(_CANONICAL_ATTACK_TYPES)
+        ),
         tenant_id="test-tenant",
     )
 
@@ -161,6 +170,7 @@ class TestComponentsToScore:
 
     def test_score_range_is_0_to_100(self) -> None:
         import random
+
         for _ in range(20):
             comps = ScoreComponents(
                 detection_coverage=random.random(),
@@ -181,6 +191,7 @@ class TestGetScore:
 
         if cached_payload is not None:
             import json
+
             mock_redis.get.return_value = json.dumps(cached_payload)
         else:
             mock_redis.get.return_value = None
@@ -190,7 +201,6 @@ class TestGetScore:
         return calc
 
     def test_cache_hit_returns_cached_payload(self) -> None:
-        import json
         cached = {
             "tenant_id": "test",
             "score": 78.5,
@@ -212,11 +222,23 @@ class TestGetScore:
     def test_cache_miss_computes_score(self) -> None:
         calc = self._make_calculator_with_mocked_redis(cached_payload=None)
         # Mock all data fetchers to avoid real network calls
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value={at: 0.95 for at in _CANONICAL_ATTACK_TYPES}), \
-             mock.patch.object(calc, "_fetch_false_positive_rate", return_value=(0.02, 100)), \
-             mock.patch.object(calc, "_fetch_profile_freshness", return_value=(50, 48)), \
-             mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set(_CANONICAL_ATTACK_TYPES)), \
-             mock.patch.object(calc, "_persist_score"):
+        with (
+            mock.patch.object(
+                calc,
+                "_fetch_detection_recalls",
+                return_value={at: 0.95 for at in _CANONICAL_ATTACK_TYPES},
+            ),
+            mock.patch.object(
+                calc, "_fetch_false_positive_rate", return_value=(0.02, 100)
+            ),
+            mock.patch.object(calc, "_fetch_profile_freshness", return_value=(50, 48)),
+            mock.patch.object(
+                calc,
+                "_fetch_scenario_diversity",
+                return_value=set(_CANONICAL_ATTACK_TYPES),
+            ),
+            mock.patch.object(calc, "_persist_score"),
+        ):
             payload, cache_hit = calc.get_score("test-tenant")
 
         assert cache_hit is False
@@ -225,44 +247,76 @@ class TestGetScore:
 
     def test_score_response_has_required_fields(self) -> None:
         calc = self._make_calculator_with_mocked_redis(cached_payload=None)
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value={}), \
-             mock.patch.object(calc, "_fetch_false_positive_rate", return_value=(0.0, 0)), \
-             mock.patch.object(calc, "_fetch_profile_freshness", return_value=(0, 0)), \
-             mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set()), \
-             mock.patch.object(calc, "_persist_score"):
+        with (
+            mock.patch.object(calc, "_fetch_detection_recalls", return_value={}),
+            mock.patch.object(
+                calc, "_fetch_false_positive_rate", return_value=(0.0, 0)
+            ),
+            mock.patch.object(calc, "_fetch_profile_freshness", return_value=(0, 0)),
+            mock.patch.object(calc, "_fetch_scenario_diversity", return_value=set()),
+            mock.patch.object(calc, "_persist_score"),
+        ):
             payload, _ = calc.get_score("tenant-x")
 
-        for key in ("tenant_id", "score", "components", "computed_at_ms", "cache_hit", "version"):
+        for key in (
+            "tenant_id",
+            "score",
+            "components",
+            "computed_at_ms",
+            "cache_hit",
+            "version",
+        ):
             assert key in payload, f"Missing key: {key}"
 
 
 class TestRecordScenarioRun:
-    def test_writes_to_redis(self) -> None:
-        calc = ScoreCalculator()
-        mock_redis = mock.MagicMock()
-        mock_pipe = mock.MagicMock()
-        mock_redis.pipeline.return_value = mock_pipe
-        mock_pipe.__enter__ = lambda s: s
-        mock_pipe.__exit__ = mock.MagicMock(return_value=False)
-        calc._redis = mock_redis
+    def test_replaces_the_cached_score(self) -> None:
+        redis = FakeRedis({"immunity_score:acme": "{}"})
+        ScoreCalculator(redis_client=redis).record_scenario_run(
+            "acme",
+            "phishing",
+            recall=0.95,
+            scenario_count=3,
+            last_run_ms=123,
+            false_alarm_rate=0.2,
+            normal_count=15,
+        )
+        assert redis.data == {
+            "detection_recall:acme:phishing": "0.95",
+            "last_scenario_run:acme:phishing": "123",
+            "scenario_count_30d:acme:phishing": "3",
+            "scenarios_tested_30d:acme": {"phishing"},
+            "fp_rate:acme": "0.2",
+            "fp_total_evaluated:acme": "15",
+        }
+        assert set(redis.ttl.values()) == {30 * 86_400}
 
-        calc.record_scenario_run("tenant-1", "phishing", recall=0.95)
+    def test_unmeasured_false_alarms_are_left_alone(self) -> None:
+        redis = FakeRedis()
+        ScoreCalculator(redis_client=redis).record_scenario_run(
+            "acme",
+            "phishing",
+            recall=1.0,
+            scenario_count=1,
+            last_run_ms=1,
+            false_alarm_rate=None,
+            normal_count=0,
+        )
+        assert not [key for key in redis.data if key.startswith("fp_")]
 
-        mock_pipe.setex.assert_called()
-        mock_pipe.sadd.assert_called()
-        mock_pipe.execute.assert_called()
-
-    def test_invalidates_cache(self) -> None:
-        calc = ScoreCalculator()
-        mock_redis = mock.MagicMock()
-        mock_pipe = mock.MagicMock()
-        mock_redis.pipeline.return_value = mock_pipe
-        calc._redis = mock_redis
-
-        with mock.patch.object(calc, "invalidate_cache") as mock_invalidate:
-            calc.record_scenario_run("tenant-2", "smurfing", recall=0.92)
-
-        mock_invalidate.assert_called_once_with("tenant-2")
+    def test_failure_is_raised_so_the_task_retries(self) -> None:
+        redis = mock.Mock()
+        redis.pipeline.side_effect = ConnectionError("no Redis")
+        with pytest.raises(ConnectionError):
+            ScoreCalculator(redis_client=redis).record_scenario_run(
+                "acme",
+                "phishing",
+                recall=1.0,
+                scenario_count=1,
+                last_run_ms=1,
+                false_alarm_rate=None,
+                normal_count=0,
+            )
 
 
 class TestBuildScenarioCoverage:
@@ -320,8 +374,12 @@ class TestBuildScenarioCoverage:
         calc._redis = mock_redis
 
         full_recalls = {at: 0.95 for at in _CANONICAL_ATTACK_TYPES}
-        with mock.patch.object(calc, "_fetch_detection_recalls", return_value=full_recalls):
+        with mock.patch.object(
+            calc, "_fetch_detection_recalls", return_value=full_recalls
+        ):
             coverage = calc.build_scenario_coverage("tenant-good")
 
         for item in coverage:
-            assert item.recommended is False, f"{item.attack_type} should not be recommended"
+            assert (
+                item.recommended is False
+            ), f"{item.attack_type} should not be recommended"

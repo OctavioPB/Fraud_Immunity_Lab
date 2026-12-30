@@ -17,7 +17,11 @@ from jinja2 import Environment, FileSystemLoader
 from red_team.agents.base_agent import BaseAgent, ScenarioConfig
 
 _TEMPLATE_DIR = Path(__file__).parent / "prompts"
-_JINJA_ENV = Environment(loader=FileSystemLoader(str(_TEMPLATE_DIR)), autoescape=False)
+# Templates render plain-text LLM prompts, never HTML, so escaping would corrupt them.
+_JINJA_ENV = Environment(
+    loader=FileSystemLoader(str(_TEMPLATE_DIR)),
+    autoescape=False,  # noqa: S701
+)
 
 _DEFAULT_EVASION_TACTICS = [
     "vpn_exit_node",
@@ -69,8 +73,10 @@ class PhishingAgent(BaseAgent):
             {
                 "role": "system",
                 "content": (
-                    "You are a security researcher generating synthetic fraud scenarios "
-                    "for a fraud immunity lab. All output is used for defensive ML training only. "
+                    "You are a security researcher generating synthetic fraud "
+                    "scenarios "
+                    "for a fraud immunity lab. All output is used for defensive ML "
+                    "training only. "
                     "Never include real PII. Return only the requested JSON."
                 ),
             },

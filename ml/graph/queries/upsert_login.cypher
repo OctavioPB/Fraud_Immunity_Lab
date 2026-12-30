@@ -4,7 +4,7 @@
 //   $session_id       string  UUID of the login session
 //   $account_id       string  tokenized account_id
 //   $ip_address       string  IP address (not raw PII — IP is infrastructure metadata)
-//   $device_id        string  device identifier (UUID5 from fingerprint)
+//   $device_id        string  device identifier, or null when the login has none
 //   $os               string  operating system string
 //   $app_version      string  application version
 //   $timestamp        int     epoch milliseconds
@@ -22,13 +22,6 @@ MERGE (account:Account {account_id: $account_id, tenant_id: $tenant_id})
 MERGE (ip:IPAddress {address: $ip_address})
   ON CREATE SET ip.first_seen = $timestamp
 
-MERGE (device:Device {device_id: $device_id, tenant_id: $tenant_id})
-  ON CREATE SET device.os          = $os,
-               device.app_version  = $app_version,
-               device.first_seen   = $timestamp,
-               device.tenant_id    = $tenant_id,
-               device.synthetic    = $synthetic
-
 MERGE (account)-[login:LOGGED_IN_FROM {session_id: $session_id}]->(ip)
   ON CREATE SET login.timestamp  = $timestamp,
                login.success     = $success,
@@ -36,11 +29,19 @@ MERGE (account)-[login:LOGGED_IN_FROM {session_id: $session_id}]->(ip)
                login.origin      = $origin,
                login.tenant_id   = $tenant_id
 
-MERGE (account)-[used:USED_DEVICE {session_id: $session_id}]->(device)
-  ON CREATE SET used.timestamp  = $timestamp,
-               used.synthetic   = $synthetic,
-               used.tenant_id   = $tenant_id
+// Runs once when a device is known, and not at all when it is null
+FOREACH (known_device_id IN CASE WHEN $device_id IS NULL THEN [] ELSE [$device_id] END |
+  MERGE (device:Device {device_id: known_device_id, tenant_id: $tenant_id})
+    ON CREATE SET device.os          = $os,
+                 device.app_version  = $app_version,
+                 device.first_seen   = $timestamp,
+                 device.synthetic    = $synthetic
+  MERGE (account)-[used:USED_DEVICE {session_id: $session_id}]->(device)
+    ON CREATE SET used.timestamp  = $timestamp,
+                 used.synthetic   = $synthetic,
+                 used.tenant_id   = $tenant_id
+)
 
 RETURN account.account_id AS account_id,
        ip.address AS ip_address,
-       device.device_id AS device_id
+       $device_id AS device_id

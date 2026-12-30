@@ -11,10 +11,12 @@ import unittest.mock as mock
 import pytest
 
 from red_team.dags.shared.kafka_injector import (
-    InjectionResult,
     _ATTACK_TYPE_TO_EVENTS,
+    InjectionError,
+    InjectionResult,
     inject_scenario,
 )
+from tests.unit.fakes import FakeKafka
 
 
 def _scenario(attack_type: str = "phishing") -> dict:
@@ -104,38 +106,86 @@ class TestInjectScenario:
     def test_all_attack_types_produce_events(self) -> None:
         for attack_type in _ATTACK_TYPE_TO_EVENTS:
             result = inject_scenario(f"sid-{attack_type}", _scenario(attack_type))
-            assert result.total_events > 0, (
-                f"Attack type '{attack_type}' produced zero events"
-            )
+            assert (
+                result.total_events > 0
+            ), f"Attack type '{attack_type}' produced zero events"
 
 
 class TestSyntheticTagPreservation:
     """Verify Hard Rule #3 compliance: every event must carry synthetic=true."""
 
     def test_synthetic_metadata_in_produced_events(self) -> None:
-        """
-        The SyntheticProducer always adds synthetic=true to metadata.
-        In dry-run mode, we verify by intercepting the build_ calls.
-        """
+        """Every published event carries the synthetic tag (Hard Rule #3)."""
         from ingestion.producers.synthetic_producer import SyntheticProducer
 
-        with mock.patch.object(
-            SyntheticProducer, "produce_transaction", wraps=None
-        ) as mock_tx:
-            mock_tx.return_value = {}
-            with mock.patch.object(
-                SyntheticProducer, "produce_login", wraps=None
-            ) as mock_login:
-                mock_login.return_value = {}
-                with mock.patch.object(
-                    SyntheticProducer, "produce_device", wraps=None
-                ) as mock_device:
-                    mock_device.return_value = {}
-                    inject_scenario("sid-tag", _scenario("phishing"))
+        with mock.patch.object(SyntheticProducer, "_publish") as publish:
+            result = inject_scenario("sid-tag", _scenario("phishing"))
 
-            # Check extra_metadata arg always includes synthetic tag
-            for call in mock_tx.call_args_list:
-                meta = call.kwargs.get("extra_metadata", {})
-                assert meta.get("synthetic") == "true", (
-                    "produce_transaction called without synthetic tag in extra_metadata"
-                )
+        records = [call.args[1] for call in publish.call_args_list]
+        assert len(records) == result.total_events > 0
+        for record in records:
+            assert record["metadata"]["synthetic"] == "true"
+            assert record["metadata"]["origin"] == "red_team"
+
+    def test_flushes_before_returning(self) -> None:
+        """produce() only queues, so events are lost without a flush."""
+        from ingestion.producers.synthetic_producer import SyntheticProducer
+
+        with mock.patch.object(SyntheticProducer, "flush") as flush:
+            inject_scenario("sid-flush", _scenario("phishing"))
+        flush.assert_called_once()
+
+    def test_dry_run_argument_beats_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The DAG's decision wins, so an Airflow dry run never publishes."""
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "false")
+        with mock.patch("ingestion.producers.synthetic_producer.Producer") as producer:
+            result = inject_scenario("sid-dry", _scenario("phishing"), dry_run=True)
+        assert result.dry_run is True
+        producer.assert_not_called()
+
+    def test_audit_follows_injection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A live injection is audited as live, whatever the env var says."""
+        from red_team.agents.audit import AuditProducer, make_audit_record
+
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
+        record = make_audit_record(
+            scenario_id="sid",
+            attack_type="phishing",
+            agent_class="attack_orchestrator",
+            agent_version="1.0.0",
+            cost_usd=0.0,
+            validation_passed=True,
+            pii_detected=False,
+            dry_run=False,
+        )
+        assert record.dry_run is False
+        with mock.patch("confluent_kafka.Producer") as producer:
+            AuditProducer(dry_run=False).append(record)
+        producer.return_value.produce.assert_called_once()
+
+
+class TestFailedDelivery:
+    """phishing sends 4 logins, 3 transactions and 1 device event."""
+
+    @pytest.mark.parametrize(
+        ("rejected", "delivered", "failed"),
+        [({"transactions", "logins", "devices"}, 0, 8), ({"logins"}, 4, 4)],
+    )
+    def test_raises(self, rejected: set[str], delivered: int, failed: int) -> None:
+        with pytest.raises(InjectionError) as exc_info:
+            self._inject(rejected)
+        assert exc_info.value.delivered == delivered
+        assert exc_info.value.failed == failed
+
+    def test_all_delivered(self) -> None:
+        assert self._inject(set()).total_events == 8
+
+    @staticmethod
+    def _inject(rejected: set[str]) -> InjectionResult:
+        module = "ingestion.producers.synthetic_producer"
+        with (
+            mock.patch(f"{module}.Producer", return_value=FakeKafka(rejected)),
+            mock.patch(f"{module}.SchemaRegistry") as registry,
+        ):
+            registry.return_value.register.return_value = 1
+            return inject_scenario("sid", _scenario("phishing"), dry_run=False)

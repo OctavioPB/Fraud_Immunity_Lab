@@ -3,6 +3,8 @@ Base Kafka consumer with dead-letter topic support, structured logging,
 and schema validation. All topic consumers extend this class.
 """
 
+import base64
+import json
 import os
 from abc import ABC, abstractmethod
 from typing import Any
@@ -13,6 +15,35 @@ from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
 logger = structlog.get_logger(__name__)
 
 _DEAD_LETTER_SUFFIX = ".dead_letter"
+
+
+def dead_letter_topic(topic: str) -> str:
+    """Name of the dead-letter topic paired with `topic`."""
+    return f"{topic}{_DEAD_LETTER_SUFFIX}"
+
+
+def dead_letter_payload(raw: bytes, error: str) -> bytes:
+    """
+    Build a dead-letter message.
+
+    Avro is binary, so the original bytes are kept as base64 (`raw_b64`) to
+    allow a replay. `raw` is a lossy preview for humans.
+    """
+    return json.dumps(
+        {
+            "raw": raw.decode("utf-8", errors="replace"),
+            "raw_b64": base64.b64encode(raw).decode("ascii"),
+            "error": error,
+        }
+    ).encode()
+
+
+def is_retriable_poll_error(code: int) -> bool:
+    """True for poll errors that are expected and clear up on their own."""
+    return code in (
+        KafkaError._PARTITION_EOF,
+        KafkaError.UNKNOWN_TOPIC_OR_PART,  # topic not created yet (seed pending)
+    )
 
 
 class BaseConsumer(ABC):
@@ -31,10 +62,12 @@ class BaseConsumer(ABC):
                 "group.id": self._group_id,
                 "auto.offset.reset": "earliest",
                 "enable.auto.commit": False,
+                # Notice topics created after start-up (default is 5 minutes)
+                "topic.metadata.refresh.interval.ms": 10_000,
             }
         )
         self._dlq_producer = Producer({"bootstrap.servers": bootstrap})
-        self._dlq_topic = f"{topic}{_DEAD_LETTER_SUFFIX}"
+        self._dlq_topic = dead_letter_topic(topic)
 
     @abstractmethod
     def deserialize(self, raw: bytes) -> dict[str, Any]:
@@ -47,12 +80,9 @@ class BaseConsumer(ABC):
         ...
 
     def _send_to_dlq(self, raw: bytes, error: str) -> None:
-        import json
-
-        payload = json.dumps(
-            {"raw": raw.decode("utf-8", errors="replace"), "error": error}
-        ).encode()
-        self._dlq_producer.produce(self._dlq_topic, value=payload)
+        self._dlq_producer.produce(
+            self._dlq_topic, value=dead_letter_payload(raw, error)
+        )
         self._dlq_producer.flush()
         logger.warning("event_sent_to_dlq", topic=self._dlq_topic, error=error)
 
@@ -67,7 +97,7 @@ class BaseConsumer(ABC):
                 if msg is None:
                     continue
                 if msg.error():
-                    if msg.error().code() == KafkaError._PARTITION_EOF:
+                    if is_retriable_poll_error(msg.error().code()):
                         continue
                     raise KafkaException(msg.error())
 

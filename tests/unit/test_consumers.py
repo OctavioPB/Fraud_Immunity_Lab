@@ -69,9 +69,11 @@ def _device_bytes(overrides: dict | None = None) -> bytes:
 
 # ── Shared consumer fixture helpers ───────────────────────────────────────────
 
+
 def _make_consumer(klass):  # type: ignore[no-untyped-def]
     """Instantiate a consumer without starting the Kafka connection."""
-    with mock.patch("confluent_kafka.Consumer"), mock.patch("confluent_kafka.Producer"):
+    base = "ingestion.consumers.base_consumer"
+    with mock.patch(f"{base}.Consumer"), mock.patch(f"{base}.Producer"):
         return klass()
 
 
@@ -89,7 +91,7 @@ class TestTransactionConsumer:
 
     def test_deserialize_raises_on_corrupt_bytes(self) -> None:
         consumer = _make_consumer(TransactionConsumer)
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError, match="magic byte"):
             consumer.deserialize(b"totally not avro")
 
     def test_deserialize_raises_on_missing_magic_byte(self) -> None:
@@ -118,7 +120,7 @@ class TestLoginConsumer:
 
     def test_deserialize_raises_on_corrupt_bytes(self) -> None:
         consumer = _make_consumer(LoginConsumer)
-        with pytest.raises(Exception):
+        with pytest.raises(EOFError):
             consumer.deserialize(b"\x00\x00\x00\x00\x01garbage_avro")
 
 

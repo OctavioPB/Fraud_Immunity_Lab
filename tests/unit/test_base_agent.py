@@ -1,6 +1,7 @@
 """Unit tests for BaseAgent kill-switch and ScenarioConfig validation."""
 
 import pytest
+from pydantic import ValidationError
 
 from red_team.agents.base_agent import ScenarioConfig, require_red_team_enabled
 
@@ -40,7 +41,7 @@ def test_scenario_config_enforces_synthetic_tag() -> None:
 
 
 def test_scenario_config_rejects_invalid_complexity() -> None:
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError, match="complexity"):
         ScenarioConfig(
             attack_type="test",
             complexity="extreme",  # not in allowed values

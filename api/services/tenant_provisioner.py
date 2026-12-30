@@ -20,6 +20,7 @@ from typing import Any
 
 import structlog
 
+from api.db.connection import get_database_url
 from api.schemas.tenants import TenantProvisioningStatus
 
 log = structlog.get_logger(__name__)
@@ -27,13 +28,10 @@ log = structlog.get_logger(__name__)
 _REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 _AIRFLOW_API_URL: str = os.getenv("AIRFLOW_API_URL", "http://localhost:8080/api/v1")
 _AIRFLOW_USERNAME: str = os.getenv("AIRFLOW_USERNAME", "admin")
-_AIRFLOW_PASSWORD: str = os.getenv("AIRFLOW_PASSWORD", "admin")
+_AIRFLOW_PASSWORD: str = os.getenv("AIRFLOW_PASSWORD", "")
 
 # PostgreSQL DSN — falls back gracefully if not set
-_POSTGRES_DSN: str = os.getenv(
-    "DATABASE_URL",
-    "postgresql://airflow:airflow@localhost:5432/airflow",
-)
+_POSTGRES_DSN: str = get_database_url()
 
 
 class TenantProvisioner:
@@ -53,7 +51,9 @@ class TenantProvisioner:
         """
         status = TenantProvisioningStatus()
 
-        self._provision_postgres(tenant_id, display_name, monthly_llm_budget_usd, status)
+        self._provision_postgres(
+            tenant_id, display_name, monthly_llm_budget_usd, status
+        )
         self._provision_redis(tenant_id, status)
         self._provision_neo4j(status)
         self._provision_pinecone(tenant_id, status)
@@ -82,18 +82,6 @@ class TenantProvisioner:
             conn = psycopg2.connect(_POSTGRES_DSN)
             cur = conn.cursor()
 
-            # Ensure tenants table exists
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS tenants (
-                    tenant_id              VARCHAR(64) PRIMARY KEY,
-                    display_name           VARCHAR(128) NOT NULL,
-                    monthly_llm_budget_usd REAL        NOT NULL DEFAULT 100.0,
-                    active                 BOOLEAN     NOT NULL DEFAULT TRUE,
-                    created_at_ms          BIGINT      NOT NULL
-                )
-                """
-            )
             cur.execute(
                 """
                 INSERT INTO tenants
@@ -116,7 +104,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"PostgreSQL: {exc}")
-            log.warning("tenant_postgres_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_postgres_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 2: Redis ──────────────────────────────────────────────────────────
 
@@ -146,7 +136,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"Redis: {exc}")
-            log.warning("tenant_redis_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_redis_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 3: Neo4j ──────────────────────────────────────────────────────────
 
@@ -154,8 +146,12 @@ class TenantProvisioner:
         try:
             from ml.graph.schema import GraphDB
 
-            db = GraphDB()
-            db.verify_connectivity()
+            driver = GraphDB.get_driver()
+            try:
+                if not GraphDB.verify_connectivity(driver):
+                    raise ConnectionError("Neo4j did not respond")
+            finally:
+                driver.close()
             # Constraints are global (applied on startup); we just verify reachability.
             status.neo4j_constraints_ready = True
             log.info("tenant_neo4j_verified")
@@ -189,7 +185,9 @@ class TenantProvisioner:
 
         except Exception as exc:
             status.errors.append(f"Pinecone (non-blocking): {exc}")
-            log.warning("tenant_pinecone_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_pinecone_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Step 5: Airflow ────────────────────────────────────────────────────────
 
@@ -199,13 +197,16 @@ class TenantProvisioner:
         status: TenantProvisioningStatus,
     ) -> None:
         try:
-            import urllib.request
             import json
+            import urllib.request
 
             variable_key = f"TENANT_{tenant_id.upper().replace('-', '_')}_ID"
             payload = json.dumps({"key": variable_key, "value": tenant_id}).encode()
 
-            req = urllib.request.Request(
+            if not _AIRFLOW_API_URL.startswith(("http://", "https://")):
+                raise ValueError("AIRFLOW_API_URL must start with http:// or https://")
+
+            req = urllib.request.Request(  # noqa: S310 - scheme checked above
                 f"{_AIRFLOW_API_URL}/variables",
                 data=payload,
                 headers={"Content-Type": "application/json"},
@@ -218,7 +219,8 @@ class TenantProvisioner:
             ).decode()
             req.add_header("Authorization", f"Basic {creds}")
 
-            with urllib.request.urlopen(req, timeout=3) as resp:
+            # Scheme checked above
+            with urllib.request.urlopen(req, timeout=3) as resp:  # noqa: S310
                 if resp.status in (200, 201):
                     status.airflow_variable_set = True
                     log.info("tenant_airflow_variable_set", variable=variable_key)
@@ -226,7 +228,9 @@ class TenantProvisioner:
         except Exception as exc:
             # Airflow is optional in dev; missing it is a warning, not a hard failure
             status.errors.append(f"Airflow (non-blocking): {exc}")
-            log.warning("tenant_airflow_provision_failed", tenant_id=tenant_id, error=str(exc))
+            log.warning(
+                "tenant_airflow_provision_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
     # ── Soft-delete ────────────────────────────────────────────────────────────
 
@@ -254,8 +258,10 @@ class TenantProvisioner:
 
             r = redis_lib.from_url(_REDIS_URL, decode_responses=True)
             r.delete(f"tenant:{tenant_id}:active")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning(
+                "tenant_active_flag_clear_failed", tenant_id=tenant_id, error=str(exc)
+            )
 
         log.info("tenant_deactivated", tenant_id=tenant_id, success=deactivated)
         return deactivated
@@ -305,5 +311,5 @@ class TenantProvisioner:
 
 
 def _pinecone_namespace(tenant_id: str) -> str:
-    """Return the Pinecone namespace for a tenant. 'default' maps to '' for legacy compat."""
+    """Return a tenant's Pinecone namespace ('default' maps to '', as before)."""
     return "" if tenant_id == "default" else tenant_id

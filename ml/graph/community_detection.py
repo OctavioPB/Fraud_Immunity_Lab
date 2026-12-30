@@ -32,11 +32,14 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
-from ml.graph.schema import GraphDB, _NEO4J_DATABASE
+from ml.graph.schema import GraphDB
+
+if TYPE_CHECKING:
+    from neo4j import Driver
 
 log = structlog.get_logger(__name__)
 
@@ -73,6 +76,7 @@ class FraudRing:
         synthetic: True if ring members are from a red-team injection.
         detected_at_ms: Detection timestamp.
         dag_run_id: Airflow DAG run ID for traceability.
+        tenant_id: Tenant that owns the ring and its members.
     """
 
     ring_id: str
@@ -87,6 +91,7 @@ class FraudRing:
     synthetic: bool = False
     detected_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     dag_run_id: str | None = None
+    tenant_id: str = "default"
 
     @property
     def member_count(self) -> int:
@@ -153,11 +158,7 @@ def _compute_risk_score(
     if synthetic_ratio > 0.0:
         signals.append("synthetic_injection")
 
-    score = (
-        0.50 * laundering_score
-        + 0.30 * collusion_raw
-        + 0.20 * synthetic_ratio
-    )
+    score = 0.50 * laundering_score + 0.30 * collusion_raw + 0.20 * synthetic_ratio
     return min(1.0, round(score, 4)), signals
 
 
@@ -173,7 +174,7 @@ class CommunityDetector:
 
     def __init__(
         self,
-        driver: Any | None = None,
+        driver: "Driver | None" = None,
         *,
         dry_run: bool = False,
         dag_run_id: str | None = None,
@@ -182,7 +183,7 @@ class CommunityDetector:
         self._dry_run = dry_run
         self._dag_run_id = dag_run_id
 
-    def _get_driver(self) -> Any:
+    def _get_driver(self) -> "Driver":
         if self._driver is None:
             self._driver = GraphDB.get_driver()
         return self._driver
@@ -190,19 +191,15 @@ class CommunityDetector:
     # ── GDS graph lifecycle ────────────────────────────────────────────────────
 
     def _project_graph(self, since_ms: int) -> dict[str, Any]:
-        query = GraphDB.load_query("louvain_project.cypher")
-        try:
-            results = GraphDB.run_query(
-                self._get_driver(),
-                query,
-                {"graph_name": _GDS_GRAPH_NAME, "since_ms": since_ms},
-            )
-            return results[0] if results else {}
-        except Exception as exc:
-            if "already exists" in str(exc).lower():
-                log.info("gds_graph_already_projected", graph_name=_GDS_GRAPH_NAME)
-                return {}
-            raise
+        """Project recent transfers. Returns {} when there are none."""
+        results = GraphDB.run_query(
+            self._get_driver(),
+            GraphDB.load_query("louvain_project.cypher"),
+            {"graph_name": _GDS_GRAPH_NAME, "since_ms": since_ms},
+        )
+        if not results or results[0].get("graphName") is None:
+            return {}
+        return results[0]
 
     def _drop_graph(self) -> None:
         query = GraphDB.load_query("louvain_drop.cypher")
@@ -238,12 +235,17 @@ class CommunityDetector:
         self,
         member_account_ids: list[str],
         since_ms: int,
+        tenant_id: str,
     ) -> dict[str, Any]:
         query = GraphDB.load_query("cluster_signals.cypher")
         results = GraphDB.run_query(
             self._get_driver(),
             query,
-            {"account_ids": member_account_ids, "since_ms": since_ms},
+            {
+                "account_ids": member_account_ids,
+                "since_ms": since_ms,
+                "tenant_id": tenant_id,
+            },
         )
         if results:
             return results[0]
@@ -273,6 +275,7 @@ class CommunityDetector:
                 "synthetic": ring.synthetic,
                 "detected_at_ms": ring.detected_at_ms,
                 "dag_run_id": ring.dag_run_id or "",
+                "tenant_id": ring.tenant_id,
             },
         )
 
@@ -281,6 +284,7 @@ class CommunityDetector:
     def _publish_alert(self, ring: FraudRing) -> None:
         alert_event = {
             "alert_type": "fraud_ring_detected",
+            "tenant_id": ring.tenant_id,
             "ring_id": ring.ring_id,
             "risk_score": ring.risk_score,
             "member_count": ring.member_count,
@@ -323,8 +327,10 @@ class CommunityDetector:
         Run a full Louvain detection pass.
 
         Args:
-            window_days: Only consider edges in the last N days (default: FRAUD_RING_WINDOW_DAYS).
-            min_cluster_size: Skip clusters smaller than this (default: FRAUD_RING_MIN_CLUSTER_SIZE).
+            window_days: Only consider edges in the last N days (default:
+                FRAUD_RING_WINDOW_DAYS).
+            min_cluster_size: Skip clusters smaller than this (default:
+                FRAUD_RING_MIN_CLUSTER_SIZE).
 
         Returns:
             {
@@ -347,16 +353,19 @@ class CommunityDetector:
             dry_run=self._dry_run,
         )
 
-        # Project GDS graph
-        projection = self._project_graph(since_ms)
+        # A graph left by an interrupted run would hold old data
+        self._drop_graph()
+        try:
+            projection = self._project_graph(since_ms)
+            communities = self._run_louvain() if projection else []
+        finally:
+            self._drop_graph()
+
         log.info(
             "gds_graph_projected",
-            node_count=projection.get("nodeCount", "unknown"),
-            relationship_count=projection.get("relationshipCount", "unknown"),
+            node_count=projection.get("nodeCount", 0),
+            relationship_count=projection.get("relationshipCount", 0),
         )
-
-        # Run Louvain
-        communities = self._run_louvain()
         log.info("louvain_complete", community_count=len(communities))
 
         rings_detected = 0
@@ -367,17 +376,20 @@ class CommunityDetector:
         for community in communities:
             member_ids: list[str] = community.get("member_account_ids", [])
             community_id = int(community.get("community_id", 0))
+            tenant_id = community.get("tenant_id") or "default"
             member_count = int(community.get("member_count", 0))
 
             if member_count < min_size:
                 continue
 
             # Fetch risk signals for this cluster
-            signals_data = self._fetch_cluster_signals(member_ids, since_ms)
+            signals_data = self._fetch_cluster_signals(member_ids, since_ms, tenant_id)
 
             total_flow = float(signals_data.get("total_flow") or 0.0)
             edge_count = int(signals_data.get("edge_count") or 0)
-            unidirectional_ratio = float(signals_data.get("unidirectional_ratio") or 0.0)
+            unidirectional_ratio = float(
+                signals_data.get("unidirectional_ratio") or 0.0
+            )
             shared_ip_count = int(signals_data.get("shared_ip_count") or 0)
             shared_device_count = int(signals_data.get("shared_device_count") or 0)
             synthetic_edge_count = int(signals_data.get("synthetic_edge_count") or 0)
@@ -405,6 +417,7 @@ class CommunityDetector:
                 shared_device_count=shared_device_count,
                 synthetic=synthetic_edge_count > 0,
                 dag_run_id=self._dag_run_id,
+                tenant_id=tenant_id,
             )
 
             rings_detected += 1
@@ -435,9 +448,6 @@ class CommunityDetector:
                 self._publish_alert(ring)
                 alerts_published += 1
 
-        # Clean up GDS projection
-        self._drop_graph()
-
         elapsed_ms = int(time.time() * 1000) - start_ms
 
         summary = {
@@ -466,6 +476,7 @@ class CommunityDetector:
         injected_account_tokens: list[str],
         *,
         window_days: int = 1,
+        tenant_id: str = "default",
     ) -> dict[str, Any]:
         """
         Targeted detection for a specific red-team scenario.
@@ -478,6 +489,7 @@ class CommunityDetector:
             scenario_id: The attacker agent scenario UUID.
             injected_account_tokens: Tokenized account IDs from inject_to_kafka.
             window_days: Lookback window in days (default 1 — same-day injection).
+            tenant_id: Tenant that owns the injected accounts.
 
         Returns:
             {scenario_id, ring_detected, ring_id, risk_score, signals}
@@ -486,11 +498,16 @@ class CommunityDetector:
             return {
                 "scenario_id": scenario_id,
                 "ring_detected": False,
-                "reason": f"only {len(injected_account_tokens)} accounts — below min cluster size {_MIN_CLUSTER_SIZE}",
+                "reason": (
+                    f"only {len(injected_account_tokens)} accounts — below "
+                    f"min cluster size {_MIN_CLUSTER_SIZE}"
+                ),
             }
 
         since_ms = int(time.time() * 1000) - window_days * 86_400_000
-        signals_data = self._fetch_cluster_signals(injected_account_tokens, since_ms)
+        signals_data = self._fetch_cluster_signals(
+            injected_account_tokens, since_ms, tenant_id
+        )
 
         total_flow = float(signals_data.get("total_flow") or 0.0)
         edge_count = int(signals_data.get("edge_count") or 0)

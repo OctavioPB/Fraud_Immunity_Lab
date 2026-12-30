@@ -25,7 +25,6 @@ Dependencies:
 - Sprint 5+: Airflow Connection to PostgreSQL metrics store
 """
 
-import json
 import os
 from typing import Any
 
@@ -80,6 +79,7 @@ def model_retraining_trigger() -> None:
         Sprint 7: query Immunity Score API for DetectionCoverage component.
         """
         import random
+
         import structlog
 
         log = structlog.get_logger(__name__)
@@ -131,7 +131,10 @@ def model_retraining_trigger() -> None:
                 current_recall=current_recall,
                 threshold=threshold,
                 shortfall=shortfall,
-                hard_rule="Rule #6: detection must meet threshold before new scenarios deploy",
+                hard_rule=(
+                    "Rule #6: detection must meet threshold before new "
+                    "scenarios deploy"
+                ),
             )
         else:
             log.info(
@@ -165,7 +168,10 @@ def model_retraining_trigger() -> None:
             )
             return {
                 "triggered": False,
-                "reason": f"recall {evaluation['current_recall']:.4f} >= threshold {evaluation['threshold']}",
+                "reason": (
+                    f"recall {evaluation['current_recall']:.4f} >= threshold "
+                    f"{evaluation['threshold']}"
+                ),
             }
 
         # Sprint 4 stub — log the trigger intent
@@ -191,7 +197,9 @@ def model_retraining_trigger() -> None:
         }
 
     @task(task_id="notify_ops")
-    def notify_ops(retraining_result: dict[str, Any], evaluation: dict[str, Any]) -> None:
+    def notify_ops(
+        retraining_result: dict[str, Any], evaluation: dict[str, Any]
+    ) -> None:
         """
         Log a structured ops alert when retraining is triggered.
         Sprint 9+: integrate with PagerDuty / Slack webhook via Airflow Connection.

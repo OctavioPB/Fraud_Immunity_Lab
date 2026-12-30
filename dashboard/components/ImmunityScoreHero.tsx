@@ -1,7 +1,5 @@
-import type {
-  ImmunityScoreResponse,
-  ScoreHistoryResponse,
-} from "@/lib/api";
+import DemoTag from "@/components/DemoTag";
+import type { ImmunityScoreResponse, ScoreHistoryResponse } from "@/lib/api";
 
 interface Props {
   score: ImmunityScoreResponse | null;
@@ -65,26 +63,14 @@ function Sparkline({ points }: { points: { score: number }[] }) {
         strokeLinejoin="round"
       />
       <circle cx={lx} cy={ly} r="4" fill="var(--gold-light)" />
-      <circle
-        cx={lx}
-        cy={ly}
-        r="8"
-        fill="rgba(232,196,106,0.2)"
-      />
+      <circle cx={lx} cy={ly} r="8" fill="rgba(232,196,106,0.2)" />
     </svg>
   );
 }
 
-function MiniBar({
-  label,
-  value,
-}: {
-  label: string;
-  value: number;
-}) {
+function MiniBar({ label, value }: { label: string; value: number }) {
   const pct = Math.round(value * 100);
-  const barColor =
-    pct >= 90 ? "#27B97C" : pct >= 70 ? "#F07020" : "#E03448";
+  const barColor = pct >= 90 ? "#27B97C" : pct >= 70 ? "#F07020" : "#E03448";
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -204,8 +190,8 @@ export default function ImmunityScoreHero({ score, history }: Props) {
               lineHeight: 1.6,
             }}
           >
-            Composite metric across detection coverage, false-positive health,
-            model freshness, and scenario diversity.
+            Composite metric across detection coverage, false-positive health, model freshness, and
+            scenario diversity.
           </p>
 
           {/* Score display */}
@@ -223,10 +209,7 @@ export default function ImmunityScoreHero({ score, history }: Props) {
                 fontSize: 80,
                 fontWeight: 300,
                 lineHeight: 1,
-                color:
-                  displayScore !== null
-                    ? ScoreColor(displayScore)
-                    : "rgba(255,255,255,0.2)",
+                color: displayScore !== null ? ScoreColor(displayScore) : "rgba(255,255,255,0.2)",
               }}
             >
               {displayScore !== null ? Math.round(displayScore) : "—"}
@@ -240,6 +223,7 @@ export default function ImmunityScoreHero({ score, history }: Props) {
             >
               / 100
             </span>
+            {score?.demo && <DemoTag />}
           </div>
 
           {lastUpdated && (
@@ -260,22 +244,10 @@ export default function ImmunityScoreHero({ score, history }: Props) {
           {/* Component mini-bars */}
           {components && (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <MiniBar
-                label="Detection Coverage"
-                value={components.detection_coverage}
-              />
-              <MiniBar
-                label="FP Health"
-                value={components.false_positive_health}
-              />
-              <MiniBar
-                label="Model Freshness"
-                value={components.model_freshness}
-              />
-              <MiniBar
-                label="Scenario Diversity"
-                value={components.scenario_diversity}
-              />
+              <MiniBar label="Detection Coverage" value={components.detection_coverage} />
+              <MiniBar label="FP Health" value={components.false_positive_health} />
+              <MiniBar label="Model Freshness" value={components.model_freshness} />
+              <MiniBar label="Scenario Diversity" value={components.scenario_diversity} />
             </div>
           )}
         </div>
@@ -305,6 +277,7 @@ export default function ImmunityScoreHero({ score, history }: Props) {
               }}
             />
             30-Day Trend
+            {score?.demo && <DemoTag />}
           </div>
 
           <div
@@ -363,15 +336,11 @@ export default function ImmunityScoreHero({ score, history }: Props) {
             >
               {[
                 {
-                  value: `${Math.round(
-                    score.components.detection_coverage * 100
-                  )}%`,
+                  value: `${Math.round(score.components.detection_coverage * 100)}%`,
                   label: "Attack types at ≥90% recall",
                 },
                 {
-                  value: `${Math.round(
-                    score.components.false_positive_health * 100
-                  )}%`,
+                  value: `${Math.round(score.components.false_positive_health * 100)}%`,
                   label: "Legitimate tx correctly passed",
                 },
               ].map(({ value, label }) => (

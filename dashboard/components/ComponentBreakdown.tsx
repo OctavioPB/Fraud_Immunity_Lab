@@ -15,22 +15,19 @@ const CARDS: CardDef[] = [
   {
     key: "detection_coverage",
     label: "Detection Coverage",
-    description:
-      "Fraction of canonical attack types with ≥90% recall in the last 30 days.",
+    description: "Fraction of canonical attack types with ≥90% recall in the last 30 days.",
     weight: "40%",
   },
   {
     key: "false_positive_health",
     label: "FP Health",
-    description:
-      "1 − false-positive rate on legitimate transactions evaluated this cycle.",
+    description: "1 − false-positive rate on legitimate transactions evaluated this cycle.",
     weight: "30%",
   },
   {
     key: "model_freshness",
     label: "Model Freshness",
-    description:
-      "Share of behavioral profiles updated within the staleness window.",
+    description: "Share of behavioral profiles updated within the staleness window.",
     weight: "20%",
   },
   {
@@ -111,8 +108,7 @@ export default function ComponentBreakdown({ components }: Props) {
           lineHeight: 1.25,
         }}
       >
-        Score{" "}
-        <em style={{ fontStyle: "italic" }}>Components</em>
+        Score <em style={{ fontStyle: "italic" }}>Components</em>
       </h2>
       <p
         style={{

@@ -2,7 +2,8 @@
 
 import { useState, useCallback } from "react";
 
-const _API = typeof window === "undefined" ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
+const _API =
+  typeof window === "undefined" ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
 
 type Stage = "prompt" | "rating" | "comment" | "submitted" | "dismissed";
 
@@ -54,22 +55,16 @@ export default function NPSWidget({ tenantId }: { tenantId: string }) {
   if (stage === "dismissed") return null;
 
   const ratingLabel =
-    rating === null
-      ? ""
-      : rating >= 9
-      ? "Promoter"
-      : rating >= 7
-      ? "Passive"
-      : "Detractor";
+    rating === null ? "" : rating >= 9 ? "Promoter" : rating >= 7 ? "Passive" : "Detractor";
 
   const ratingColor =
     rating === null
       ? "var(--mid)"
       : rating >= 9
-      ? "#0D5C3A"
-      : rating >= 7
-      ? "var(--gold)"
-      : "#7A1020";
+        ? "#0D5C3A"
+        : rating >= 7
+          ? "var(--gold)"
+          : "#7A1020";
 
   return (
     <div
@@ -93,7 +88,14 @@ export default function NPSWidget({ tenantId }: { tenantId: string }) {
 
       <div style={{ padding: "20px 24px 24px" }}>
         {/* Header row */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            marginBottom: 14,
+          }}
+        >
           <p
             style={{
               margin: 0,
@@ -229,8 +231,8 @@ export default function NPSWidget({ tenantId }: { tenantId: string }) {
               {rating! >= 9
                 ? "What do you love most about the platform?"
                 : rating! >= 7
-                ? "What would make this a 10?"
-                : "What's the biggest issue you're facing?"}
+                  ? "What would make this a 10?"
+                  : "What's the biggest issue you're facing?"}
             </p>
             <textarea
               value={comment}
