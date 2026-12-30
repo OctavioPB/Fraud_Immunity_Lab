@@ -62,6 +62,9 @@ class ImmunityScoreResponse(BaseModel):
         description="True if this response was served from Redis cache"
     )
     version: str = Field(default="1.0", description="Score formula version")
+    demo: bool = Field(
+        default=False, description="True if the values come from seeded demo data"
+    )
 
     @field_validator("score")
     @classmethod
@@ -130,6 +133,9 @@ class ScenarioCoverageResponse(BaseModel):
     coverage_fraction: float = Field(ge=0.0, le=1.0)
     attack_types: list[AttackTypeCoverage]
     generated_at_ms: int
+    demo: bool = Field(
+        default=False, description="True if the values come from seeded demo data"
+    )
 
 
 class TokenPayload(BaseModel):

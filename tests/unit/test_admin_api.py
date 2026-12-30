@@ -69,6 +69,21 @@ class TestSeed:
         assert len(inserts) == 30
         assert {c.args[1][0] for c in inserts} == {"acme"}
 
+    def test_seeded_values_are_reported_as_demo(
+        self, client: TestClient, stores: mock.Mock
+    ) -> None:
+        calculator = ScoreCalculator(redis_client=stores.redis)
+        assert calculator.get_score("acme")[0]["demo"] is False
+
+        client.post("/admin/seed")
+        assert calculator.get_score("acme")[0]["demo"] is True
+        assert calculator.get_score("other")[0]["demo"] is False
+        # The seeded false-positive rate never expires, so neither may the label
+        assert "demo_data:acme" not in stores.redis.ttl
+
+        client.post("/admin/reset")
+        assert calculator.get_score("acme")[0]["demo"] is False
+
     def test_graph_data_is_tagged_and_scoped(
         self, client: TestClient, stores: mock.Mock
     ) -> None:

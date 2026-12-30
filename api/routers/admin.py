@@ -87,6 +87,7 @@ def _reset_redis(tenant_id: str) -> list[str]:
     r = _redis_client()
     patterns = [
         f"immunity_score:{tenant_id}",
+        f"demo_data:{tenant_id}",
         f"fp_rate:{tenant_id}",
         f"fp_total_evaluated:{tenant_id}",
         f"stale_profile_count:{tenant_id}",
@@ -154,6 +155,8 @@ def _seed_redis(tenant_id: str) -> list[str]:
     steps: list[str] = []
 
     pipe = r.pipeline()
+    # No expiry: the false-positive rate and score history below do not expire either
+    pipe.set(f"demo_data:{tenant_id}", "1")
     for attack_type, recall in _DEMO_RECALLS.items():
         # Stagger last_scenario_run timestamps across the past 7 days
         last_run_ms = now_ms - random.randint(0, 7 * 86_400_000)

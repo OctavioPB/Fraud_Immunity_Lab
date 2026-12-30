@@ -193,19 +193,6 @@ export default function LoginPage() {
             </form>
           </div>
         </div>
-
-        <p
-          style={{
-            fontFamily: "var(--fb)",
-            fontSize: 10,
-            color: "rgba(255,255,255,0.25)",
-            textAlign: "center",
-            marginTop: 20,
-            letterSpacing: "1px",
-          }}
-        >
-          Default credentials: admin / fraud-lab-2024
-        </p>
       </div>
     </main>
   );

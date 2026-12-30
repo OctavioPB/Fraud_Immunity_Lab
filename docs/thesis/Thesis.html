@@ -484,7 +484,7 @@ for "no data" hides precisely the cases of interest.</p>
 that customers of one shop do not form a "ring".</p>
 <p>Members are stored as tokens, never as account numbers. The ring identifier is derived from its sorted members, so repeating the analysis does not create duplicates. Rings at or above
 0.85 raise one alert.</p></div>
-<div class="fig"><img class="shot" src="../img/rings.png" alt="Fraud ring view"><p class="cap">Figure 2. The ring view with demo data. The rings shown are created by the demo function, not detected.</p></div>
+<div class="fig"><img class="shot" src="img/rings.png" alt="Fraud ring view"><p class="cap">Figure 2. The ring view with demo data. The rings shown are created by the demo function, not detected.</p></div>
 </div>
 <h2>9.2 The risk score</h2>
 <div class="box"><p><b>risk = 0.50 × one-way flow + 0.30 × min(1, (shared addresses + shared devices) / 5) + 0.20 × share of synthetic transfers</b></p></div>
@@ -533,8 +533,8 @@ integration test builds a chain of four accounts, detects it, reads it through t
 <b>Failing improves the score</b>: B missed everything and gained ten points for having tried. <b>The order is wrong</b>: D is useless in practice and ranks above C, which is close to
 excellent. The threshold causes the last effect, since 89 % and 0 % count the same.</p>
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/untested.png" alt="Score with nothing tested"><p class="cap">Figure 3. New installation, nothing tested: 49 (rounded), with two components marked "Healthy".</p></div>
-<div class="fig"><img class="shot" src="../img/score.png" alt="Score with demo data"><p class="cap">Figure 4. After loading demo data: 87. No detector was run.</p></div>
+<div class="fig"><img class="shot" src="img/untested.png" alt="Score with nothing tested"><p class="cap">Figure 3. New installation, nothing tested: 49 (rounded), with two components marked "Healthy".</p></div>
+<div class="fig"><img class="shot" src="img/score.png" alt="Score with demo data"><p class="cap">Figure 4. After loading demo data: 87. No detector was run.</p></div>
 </div>
 <h2>10.2 Where the inputs come from</h2>
 <p>Only the demo function writes recall by attack type, diversity and the false alarm rate. In a real installation the first two therefore stay at zero and the third at its assumed 5 %, so
@@ -600,9 +600,9 @@ that reports should give the customer the weakness and the fix, never a reusable
 
 <p>The dashboard is a single page in the brand's style: the score and its trend, the four components, a table of attack types, the ring view, live alerts and the state of the workflows. An information page explains
 the system to business and technical readers, and an administration page loads or clears demo data.</p>
-<div class="fig"><img class="shot" src="../img/dashboard.png" alt="Dashboard" style="max-height:3.55in;object-fit:cover;object-position:top"><p class="cap">Figure 5. The top of the dashboard, with demo data.</p></div>
+<div class="fig"><img class="shot" src="img/dashboard.png" alt="Dashboard" style="max-height:3.55in;object-fit:cover;object-position:top"><p class="cap">Figure 5. The top of the dashboard, with demo data.</p></div>
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/alerts.png" alt="Live alerts"><p class="cap">Figure 6. The live feed. Demo alerts carry the label "Demo · Synthetic".</p></div>
+<div class="fig"><img class="shot" src="img/alerts.png" alt="Live alerts"><p class="cap">Figure 6. The live feed. Demo alerts carry the label "Demo · Synthetic".</p></div>
 <div><h2>12.1 The live feed</h2><p>Alerts travel from Kafka to one Redis stream per tenant and from there to the browser through a WebSocket. Earlier versions invented alerts when none existed. The feed now shows only
 stored ones, and says so when it is unavailable.</p></div>
 </div>
@@ -624,7 +624,7 @@ stored ones, and says so when it is unavailable.</p></div>
 <div class="c" style="zoom:1.16">
 
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/redteam.png" alt="Red-team status"><p class="cap">Figure 7. "Red-Team Status". Every value in this panel is a constant.</p></div>
+<div class="fig"><img class="shot" src="img/redteam.png" alt="Red-team status"><p class="cap">Figure 7. "Red-Team Status". Every value in this panel is a constant.</p></div>
 <div><h2>12.4 A status that is not a status</h2>
 <p>The four "Success" labels, the times of the last run, the "14 scenarios this week" and the message <span class="mono">RED_TEAM_ENABLED=true</span> are written into the component. They were on screen while these
 images were taken, on an installation where no workflow had ever run.</p></div>
@@ -637,7 +637,7 @@ worse, but either one makes the control untrustworthy. The panel also says "Hour
 that running the test again would help. The detector is what needs work.</p>
 <p>The scenario counts in the same table range from 2 to 5 for each type. As §4.3 shows, no recall can be claimed from so few trials, and the percentages (94 %, 91 %, 97 %) could not
 even result from them: with five trials the possible values are 0, 20, 40, 60, 80 and 100 %.</p></div>
-<div class="fig"><img class="shot" src="../img/scenarios.png" alt="Attack scenario map"><p class="cap">Figure 8. The attack table with demo data.</p></div>
+<div class="fig"><img class="shot" src="img/scenarios.png" alt="Attack scenario map"><p class="cap">Figure 8. The attack table with demo data.</p></div>
 </div>
 <h2>12.6 A score without a label</h2>
 <p>Demo alerts and rings are marked. The demo <i>score</i>, its history and its recall figures are not. A screenshot of the 87 would carry no sign that it was invented, and it is the image most likely to be

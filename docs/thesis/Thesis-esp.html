@@ -462,7 +462,7 @@ límite tienen significado, y usar uno como señal de "sin datos" oculta justo l
 <div><h2>9.1 Método</h2>
 <p>Las transferencias recientes se proyectan en un grafo, Louvain lo divide en comunidades y cada una de tres o más cuentas se juzga con tres señales. Los comercios se excluyen, para que los clientes de una tienda no formen una "red".</p>
 <p>Los miembros se guardan como fichas (<i>tokens</i>), nunca como números de cuenta. El identificador de la red se deriva de sus miembros ordenados, así que repetir el análisis no crea duplicados. Las redes con 0.85 o más generan una alerta.</p></div>
-<div class="fig"><img class="shot" src="../img/rings.png" alt="Vista de redes de fraude"><p class="cap">Figura 2. La vista de redes con datos de demostración. Estas redes las crea la función de demo; no fueron detectadas.</p></div>
+<div class="fig"><img class="shot" src="img/rings.png" alt="Vista de redes de fraude"><p class="cap">Figura 2. La vista de redes con datos de demostración. Estas redes las crea la función de demo; no fueron detectadas.</p></div>
 </div>
 <h2>9.2 El puntaje de riesgo</h2>
 <div class="box"><p><b>riesgo = 0.50 × flujo en un solo sentido + 0.30 × mín(1, (direcciones + dispositivos compartidos) / 5) + 0.20 × proporción sintética</b></p></div>
@@ -509,8 +509,8 @@ silenciosas seguidas produjeron una pantalla convincente. Ahora ambas fallan a l
 <p>Se siguen tres conclusiones. <b>No saber parece un desempeño medio</b>: A recibe casi la mitad de los puntos por una tasa supuesta y por no tener perfiles que envejezcan. <b>Fallar mejora el puntaje</b>: B no detectó nada y ganó diez puntos por intentarlo. <b>El orden es incorrecto</b>:
 D es inútil en la práctica y queda por encima de C, que es casi excelente. El umbral causa este último efecto, porque 89 % y 0 % cuentan igual.</p>
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/untested.png" alt="Puntaje sin pruebas"><p class="cap">Figura 3. Instalación nueva, sin pruebas: 49 (redondeado), con dos componentes marcados "Healthy".</p></div>
-<div class="fig"><img class="shot" src="../img/score.png" alt="Puntaje con datos de demostración"><p class="cap">Figura 4. Tras cargar datos de demostración: 87. No se ejecutó ningún detector.</p></div>
+<div class="fig"><img class="shot" src="img/untested.png" alt="Puntaje sin pruebas"><p class="cap">Figura 3. Instalación nueva, sin pruebas: 49 (redondeado), con dos componentes marcados "Healthy".</p></div>
+<div class="fig"><img class="shot" src="img/score.png" alt="Puntaje con datos de demostración"><p class="cap">Figura 4. Tras cargar datos de demostración: 87. No se ejecutó ningún detector.</p></div>
 </div>
 <h2>10.2 De dónde vienen los datos</h2>
 <p>Solo la función de demo escribe la exhaustividad por tipo, la diversidad y la tasa de falsas alarmas. En una instalación real las dos primeras se quedan en cero y la tercera en su 5 % supuesto, así que el puntaje permanece cerca de 48.5 haga lo que haga el detector. En sentido estricto, el sistema
@@ -575,9 +575,9 @@ objetivos autorizados fuera de producción y tras una revisión de seguridad. Es
 
 <p>El tablero es una sola página con el estilo de la marca: el puntaje y su tendencia, los cuatro componentes, una tabla de tipos de ataque, las redes, las alertas en vivo y el estado de los flujos. Una página informativa explica el sistema a lectores de negocio y técnicos, y otra de administración carga o borra
 los datos de demostración.</p>
-<div class="fig"><img class="shot" src="../img/dashboard.png" alt="Tablero" style="max-height:3.55in;object-fit:cover;object-position:top"><p class="cap">Figura 5. La parte superior del tablero, con datos de demostración.</p></div>
+<div class="fig"><img class="shot" src="img/dashboard.png" alt="Tablero" style="max-height:3.55in;object-fit:cover;object-position:top"><p class="cap">Figura 5. La parte superior del tablero, con datos de demostración.</p></div>
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/alerts.png" alt="Alertas en vivo"><p class="cap">Figura 6. Las alertas en vivo. Las de demostración llevan la etiqueta "Demo · Synthetic".</p></div>
+<div class="fig"><img class="shot" src="img/alerts.png" alt="Alertas en vivo"><p class="cap">Figura 6. Las alertas en vivo. Las de demostración llevan la etiqueta "Demo · Synthetic".</p></div>
 <div><h2>12.1 Las alertas en vivo</h2><p>Las alertas van de Kafka a un canal de Redis por institución, y de ahí al navegador por WebSocket. Las versiones anteriores inventaban alertas cuando no había. Ahora solo se muestran las guardadas, y se avisa si el servicio no está disponible.</p></div>
 </div>
 <h2>12.2 Buenas decisiones</h2>
@@ -598,7 +598,7 @@ los datos de demostración.</p>
 <div class="c" style="zoom:1.16">
 
 <div class="cols">
-<div class="fig"><img class="shot" src="../img/redteam.png" alt="Estado del equipo rojo"><p class="cap">Figura 7. "Red-Team Status". Todos los valores de este panel son constantes.</p></div>
+<div class="fig"><img class="shot" src="img/redteam.png" alt="Estado del equipo rojo"><p class="cap">Figura 7. "Red-Team Status". Todos los valores de este panel son constantes.</p></div>
 <div><h2>12.4 Un estado que no lo es</h2>
 <p>Las cuatro etiquetas "Success", las horas de la última ejecución, los "14 scenarios this week" y el mensaje <span class="mono">RED_TEAM_ENABLED=true</span> están escritos en el componente. Estaban en pantalla al tomar estas imágenes, en una instalación donde ningún flujo había corrido.</p></div>
 </div>
@@ -608,7 +608,7 @@ los datos de demostración.</p>
 <div><h2>12.5 "100 % coverage, 0 gaps"</h2>
 <p>El encabezado de la tabla cuenta los tipos <i>probados</i>. En la demo, tres incumplen la regla del 90 % y aun así dice "0 gaps" en verde. Su estado es "Needs run", como si repetir la prueba ayudara. Lo que necesita trabajo es el detector.</p>
 <p>La tabla muestra de 2 a 5 escenarios por tipo. Según §4.3, con tan pocos ensayos no se puede afirmar nada, y los porcentajes (94 %, 91 %, 97 %) ni siquiera podrían salir de ellos: con cinco ensayos los valores posibles son 0, 20, 40, 60, 80 y 100 %.</p></div>
-<div class="fig"><img class="shot" src="../img/scenarios.png" alt="Mapa de escenarios"><p class="cap">Figura 8. La tabla de ataques con datos de demostración.</p></div>
+<div class="fig"><img class="shot" src="img/scenarios.png" alt="Mapa de escenarios"><p class="cap">Figura 8. La tabla de ataques con datos de demostración.</p></div>
 </div>
 <h2>12.6 Un puntaje sin etiqueta</h2>
 <p>Las alertas y las redes de demostración están marcadas. El <i>puntaje</i> de demostración, su historial y sus cifras no lo están. Una captura del 87 no llevaría ninguna señal de que es inventado, y es la imagen que más probablemente se compartiría.</p>

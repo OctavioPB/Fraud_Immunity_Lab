@@ -204,6 +204,7 @@ class TestGetScenarioCoverage:
         )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = True
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=0, recommended=True)
             for at in _CANONICAL_ATTACK_TYPES
@@ -213,6 +214,7 @@ class TestGetScenarioCoverage:
             resp = client.get("/immunity-score/scenarios")
 
         assert resp.status_code == 200
+        assert resp.json()["demo"] is True
 
     def test_response_lists_all_attack_types(self, client: TestClient) -> None:
         from api.schemas.immunity_score import AttackTypeCoverage
@@ -222,6 +224,7 @@ class TestGetScenarioCoverage:
         )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = False
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=2, recommended=False)
             for at in _CANONICAL_ATTACK_TYPES
@@ -241,6 +244,7 @@ class TestGetScenarioCoverage:
         )
 
         mock_calc = mock.MagicMock(spec=ScoreCalculator)
+        mock_calc.has_demo_data.return_value = False
         mock_calc.build_scenario_coverage.return_value = [
             AttackTypeCoverage(attack_type=at, scenario_count=1, recommended=False)
             for at in _CANONICAL_ATTACK_TYPES[:5]

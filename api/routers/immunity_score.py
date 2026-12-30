@@ -116,6 +116,7 @@ async def get_immunity_score(
         computed_at_ms=payload["computed_at_ms"],
         cache_hit=cache_hit,
         version=payload.get("version", "1.0"),
+        demo=payload.get("demo", False),
     )
 
 
@@ -192,6 +193,7 @@ async def get_scenario_coverage(
 
     try:
         attack_types = calculator.build_scenario_coverage(tenant_id)
+        demo = calculator.has_demo_data(tenant_id)
     except Exception as exc:
         log.error(
             "scenario_coverage_endpoint_error",
@@ -217,6 +219,7 @@ async def get_scenario_coverage(
         coverage_fraction=round(coverage_fraction, 4),
         attack_types=attack_types,
         generated_at_ms=int(time.time() * 1000),
+        demo=demo,
     )
 
 

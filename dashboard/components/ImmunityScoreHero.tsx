@@ -1,3 +1,4 @@
+import DemoTag from "@/components/DemoTag";
 import type { ImmunityScoreResponse, ScoreHistoryResponse } from "@/lib/api";
 
 interface Props {
@@ -222,6 +223,7 @@ export default function ImmunityScoreHero({ score, history }: Props) {
             >
               / 100
             </span>
+            {score?.demo && <DemoTag />}
           </div>
 
           {lastUpdated && (
@@ -275,6 +277,7 @@ export default function ImmunityScoreHero({ score, history }: Props) {
               }}
             />
             30-Day Trend
+            {score?.demo && <DemoTag />}
           </div>
 
           <div

@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import DemoTag from "@/components/DemoTag";
 import type { ScenarioCoverageResponse, AttackTypeCoverage } from "@/lib/api";
 
 interface Props {
@@ -134,7 +135,7 @@ function StatusCell({ row }: { row: AttackTypeCoverage }) {
             flexShrink: 0,
           }}
         />
-        Gap
+        Not tested
       </span>
     );
   }
@@ -163,7 +164,7 @@ function StatusCell({ row }: { row: AttackTypeCoverage }) {
             flexShrink: 0,
           }}
         />
-        Needs run
+        Below target
       </span>
     );
   }
@@ -197,7 +198,10 @@ function StatusCell({ row }: { row: AttackTypeCoverage }) {
 }
 
 export default function AttackScenarioMap({ coverage }: Props) {
-  const covFraction = coverage ? Math.round(coverage.coverage_fraction * 100) : null;
+  // Tested is not the same as detected: count the types that meet the recall target
+  const total = coverage?.attack_types.length ?? 0;
+  const passed = coverage?.attack_types.filter((t) => t.hard_rule_6_passed).length ?? 0;
+  const failed = coverage?.attack_types.filter((t) => t.hard_rule_6_passed === false).length ?? 0;
 
   return (
     <section
@@ -254,7 +258,8 @@ export default function AttackScenarioMap({ coverage }: Props) {
               lineHeight: 1.25,
             }}
           >
-            Attack <em style={{ fontStyle: "italic" }}>Scenario</em> Map
+            Attack <em style={{ fontStyle: "italic" }}>Scenario</em> Map{" "}
+            {coverage?.demo && <DemoTag />}
           </h2>
           <p
             style={{
@@ -265,12 +270,12 @@ export default function AttackScenarioMap({ coverage }: Props) {
             }}
           >
             {coverage
-              ? `${coverage.tested_count} tested · ${coverage.untested_count} gaps · ${coverage.window_days}-day window`
+              ? `${coverage.tested_count} tested · ${failed} below target · ${coverage.untested_count} not tested · ${coverage.window_days}-day window`
               : "Loading coverage data…"}
           </p>
         </div>
 
-        {covFraction !== null && (
+        {total > 0 && (
           <div
             style={{
               display: "flex",
@@ -288,11 +293,11 @@ export default function AttackScenarioMap({ coverage }: Props) {
                 fontFamily: "'Fraunces', Georgia, serif",
                 fontSize: 28,
                 fontWeight: 300,
-                color: covFraction >= 80 ? "#27B97C" : covFraction >= 50 ? "#F07020" : "#E03448",
+                color: passed === total ? "#27B97C" : passed * 2 >= total ? "#F07020" : "#E03448",
                 lineHeight: 1,
               }}
             >
-              {covFraction}%
+              {passed} / {total}
             </span>
             <span
               style={{
@@ -303,7 +308,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
                 textTransform: "uppercase",
               }}
             >
-              Coverage
+              Meet the recall target
             </span>
           </div>
         )}
@@ -390,7 +395,7 @@ export default function AttackScenarioMap({ coverage }: Props) {
                           textTransform: "uppercase",
                         }}
                       >
-                        ▲ Gap
+                        ▲ Not tested
                       </span>
                     )}
                   </td>

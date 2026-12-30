@@ -89,7 +89,7 @@ export default async function DashboardPage() {
         {/* 6. Real-time alert feed */}
         <AlertFeed />
 
-        {/* 7. Red-team DAG status */}
+        {/* 7. Red-team workflows (no live status) */}
         <RedTeamStatus />
       </main>
 

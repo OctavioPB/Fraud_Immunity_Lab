@@ -36,6 +36,7 @@ export interface ImmunityScoreResponse {
   computed_at_ms: number;
   cache_hit: boolean;
   version: string;
+  demo: boolean;
 }
 
 export interface ScoreHistoryPoint {
@@ -68,6 +69,7 @@ export interface ScenarioCoverageResponse {
   coverage_fraction: number;
   attack_types: AttackTypeCoverage[];
   generated_at_ms: number;
+  demo: boolean;
 }
 
 export interface FraudRing {

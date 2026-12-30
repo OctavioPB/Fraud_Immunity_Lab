@@ -228,6 +228,14 @@ class ScoreCalculator:
             log.warning("fetch_scenario_diversity_failed", error=str(exc))
             return set()
 
+    def has_demo_data(self, tenant_id: str) -> bool:
+        """True if the admin seeder wrote this tenant's metrics. Reset clears it."""
+        try:
+            return self._get_redis().get(f"demo_data:{tenant_id}") is not None
+        except Exception as exc:
+            log.warning("fetch_demo_flag_failed", error=str(exc))
+            return False
+
     def _collect_inputs(self, tenant_id: str) -> ScoreInputs:
         """Gather all raw inputs from backend systems."""
         recalls = self._fetch_detection_recalls(tenant_id)
@@ -493,6 +501,7 @@ class ScoreCalculator:
             "computed_at_ms": now_ms,
             "cache_hit": False,
             "version": "1.0",
+            "demo": self.has_demo_data(tenant_id),
         }
 
         self._set_cached(tenant_id, payload)
