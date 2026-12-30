@@ -8,7 +8,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.middleware.auth import JWTAuthMiddleware
+from api.middleware.auth import JWTAuthMiddleware, require_signing_key
 from api.middleware.logging import RequestLoggingMiddleware
 from api.middleware.rate_limit import RateLimitMiddleware
 from api.routers import (
@@ -68,6 +68,7 @@ app.include_router(admin.router)
 @app.on_event("startup")
 async def on_startup() -> None:
     if _AUTH_ENABLED:
+        require_signing_key()
         auth.require_login_configured()
     logger.info(
         "fraud_immunity_lab_api_started",

@@ -337,12 +337,12 @@ services:
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j_local_dev}
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
-      API_SECRET_KEY: ${API_SECRET_KEY:-local-dev-secret-key-change-in-prod}
+      # No defaults: the API refuses to start until .env sets a private key and password
+      API_SECRET_KEY: ${API_SECRET_KEY:-}
       API_ALLOWED_ORIGINS: ${API_ALLOWED_ORIGINS:-http://localhost:3000}
       JWT_ALGORITHM: HS256
       RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
       SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
-      # No default: the API refuses to start until .env sets a password
       DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-}
     depends_on:
       kafka:

@@ -34,10 +34,8 @@ OPENAI_API_KEY=sk-...
 PINECONE_API_KEY=...
 PINECONE_ENVIRONMENT=us-east-1-aws    # or your region
 
-# Required for JWT auth
+# Required — the API refuses to start without private values for both
 API_SECRET_KEY=<generate: openssl rand -hex 32>
-
-# Required — the API refuses to start without it
 DASHBOARD_ADMIN_PASSWORD=<choose your own>
 
 # Defaults work for local dev — change for staging/prod

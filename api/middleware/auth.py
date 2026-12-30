@@ -23,6 +23,7 @@ Exempted paths (no auth required):
 """
 
 import os
+import secrets
 import time
 from collections.abc import Callable
 
@@ -35,7 +36,27 @@ from starlette.types import ASGIApp
 log = structlog.get_logger(__name__)
 
 _JWT_ALGORITHM: str = os.getenv("JWT_ALGORITHM", "HS256")
-_SECRET_KEY: str = os.getenv("API_SECRET_KEY", "dev-only-secret-change-in-production")
+
+# Earlier defaults, published in this public repository. Anyone could sign with them.
+_PUBLISHED_KEYS: frozenset[str] = frozenset(
+    {
+        "dev-only-secret-change-in-production",
+        "local-dev-secret-change-in-prod",
+        "local-dev-secret-key-change-in-prod",
+    }
+)
+
+
+def _read_signing_key() -> str | None:
+    """Return API_SECRET_KEY, or None if it is missing or was published."""
+    key = os.getenv("API_SECRET_KEY", "").strip()
+    return None if not key or key in _PUBLISHED_KEYS else key
+
+
+_CONFIGURED_KEY: str | None = _read_signing_key()
+
+# The random key keeps forged tokens invalid where the startup check does not run
+_SECRET_KEY: str = _CONFIGURED_KEY or secrets.token_hex(32)
 
 # A ticket travels in a URL, which may be logged, so it opens the feed and nothing else
 ALERT_STREAM_SCOPE = "alerts:stream"
@@ -54,6 +75,15 @@ _EXEMPT_PATHS: frozenset[str] = frozenset(
         "/ws/alerts",
     }
 )
+
+
+def require_signing_key() -> None:
+    """Called at startup: a known key would let anyone create an admin token."""
+    if _CONFIGURED_KEY is None:
+        raise RuntimeError(
+            "API_SECRET_KEY is not set, or is an old published default. "
+            "Set a private one in .env (openssl rand -hex 32) and start the API again."
+        )
 
 
 def _decode_token(token: str) -> dict:

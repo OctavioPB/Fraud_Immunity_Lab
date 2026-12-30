@@ -7,7 +7,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api import main
+from api.middleware import auth as auth_middleware
 from api.routers import auth
+
+
+@pytest.fixture(autouse=True)
+def private_signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(auth_middleware, "_CONFIGURED_KEY", "private")
 
 
 def _login_status(password: str) -> int:
