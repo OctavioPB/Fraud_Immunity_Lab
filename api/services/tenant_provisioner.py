@@ -146,8 +146,12 @@ class TenantProvisioner:
         try:
             from ml.graph.schema import GraphDB
 
-            db = GraphDB()
-            db.verify_connectivity()
+            driver = GraphDB.get_driver()
+            try:
+                if not GraphDB.verify_connectivity(driver):
+                    raise ConnectionError("Neo4j did not respond")
+            finally:
+                driver.close()
             # Constraints are global (applied on startup); we just verify reachability.
             status.neo4j_constraints_ready = True
             log.info("tenant_neo4j_verified")

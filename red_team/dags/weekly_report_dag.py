@@ -177,7 +177,8 @@ def weekly_report_dag() -> None:
         for report in reports:
             tenant_id = report["tenant_id"]
             score = report["score"]
-            trend = "↑" if report.get("week_avg", score) >= score else "↓"
+            week_avg = report["week_avg"]
+            trend = "↑" if score > week_avg else "↓" if score < week_avg else "→"
 
             # Build one-line Slack summary
             slack_lines.append(

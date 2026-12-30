@@ -262,7 +262,7 @@ class DriftDetector:
         account_token: str,
         top_k: int,
         namespace: str = "",
-    ) -> tuple[float, list[NeighborMatch]]:
+    ) -> tuple[float | None, list[NeighborMatch]]:
         """
         Compute personal drift score using a Redis-cached profile vector, and
         return top-k nearest neighbors from Pinecone.
@@ -271,10 +271,10 @@ class DriftDetector:
         cached profile vector — skipping a redundant Pinecone query per request.
 
         Returns:
-            (personal_score, neighbors) — personal_score is 0.0 if no profile found.
+            (personal_score, neighbors) — personal_score is None if no profile found.
         """
         profile_vector = self._fetch_clean_profile_vector(account_token, namespace)
-        personal_score = 0.0
+        personal_score: float | None = None
         if profile_vector is not None:
             personal_score = self.cosine_similarity(embedding, profile_vector)
 
@@ -379,7 +379,10 @@ class DriftDetector:
             )
             raise
 
-        profile_exists = personal_score > 0.0
+        # Not `> 0`: the least similar behaviour scores 0 or less and must be flagged
+        profile_exists = personal_score is not None
+        if personal_score is None:
+            personal_score = 0.0
 
         # Drift logic
         personal_drift = profile_exists and (personal_score < threshold)

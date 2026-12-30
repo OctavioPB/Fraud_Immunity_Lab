@@ -146,7 +146,7 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
         gaps = [s.attack_type for s in scenario_coverage if s.scenario_count == 0]
         low_recall = sorted(
             [s for s in scenario_coverage if s.scenario_count > 0],
-            key=lambda s: s.recall,
+            key=lambda s: s.detection_recall or 0.0,
         )[:3]
 
         # LLM spend
@@ -185,7 +185,7 @@ async def weekly_report(tenant_id: str, request: Request) -> dict[str, Any]:
                 "lowest_recall": [
                     {
                         "attack_type": s.attack_type,
-                        "recall": s.recall,
+                        "recall": s.detection_recall or 0.0,
                         "scenario_count": s.scenario_count,
                     }
                     for s in low_recall
@@ -309,10 +309,11 @@ def _build_recommendations(
 
     if low_recall:
         worst = low_recall[0]
-        if worst.recall < 0.90:
+        recall = worst.detection_recall or 0.0
+        if recall < 0.90:
             actions.append(
                 f"Improve detection recall for `{worst.attack_type}` (currently "
-                f"{worst.recall:.0%}). "
+                f"{recall:.0%}). "
                 "Consider adding more scenario variants and retraining the drift "
                 "detector."
             )

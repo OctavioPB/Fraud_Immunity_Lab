@@ -17,6 +17,7 @@ Usage (from attacker agents):
 """
 
 import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
@@ -144,14 +145,11 @@ class CostTracker:
         return cost
 
     def get_monthly_spend(self, tenant_id: str) -> float:
-        """Return total USD spend for the current calendar month."""
+        """Return total USD spend for the current calendar month (UTC)."""
         try:
-            import datetime
-
-            now = datetime.datetime.utcnow()
-            month_start_ms = int(
-                datetime.datetime(now.year, now.month, 1).timestamp() * 1000
-            )
+            now = datetime.now(tz=UTC)
+            month_start = datetime(now.year, now.month, 1, tzinfo=UTC)
+            month_start_ms = int(month_start.timestamp() * 1000)
             conn = self._conn()
             cur = conn.cursor()
             cur.execute(
