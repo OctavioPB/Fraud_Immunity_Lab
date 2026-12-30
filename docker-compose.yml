@@ -18,7 +18,8 @@ x-airflow-common: &airflow-common
     # Without a key, Airflow stores Variables and Connections unencrypted (local only)
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-local-dev-secret}
+    # No default: airflow-init refuses to run until .env sets a private one
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY:-}
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/red_team/dags
     RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
     SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
@@ -219,13 +220,36 @@ services:
       - fraud_net
 
   # ----------------------------------------------------------
-  # Airflow — DB init + admin user creation
+  # Airflow — DB init + admin login. The webserver and scheduler wait for it, so
+  # Airflow does not start with a missing or published password or key.
   # ----------------------------------------------------------
   airflow-init:
     <<: *airflow-common
     container_name: fil_airflow_init
-    command: bash -c "airflow db migrate && airflow users create --username admin --password admin --firstname Fraud --lastname Immunity --role Admin --email admin@fraud-immunity.local"
-    restart: on-failure
+    environment:
+      <<: *airflow-env
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:-}
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        refuse() {
+          echo "$$1 is not set, or is an old published default." >&2
+          echo "Set a private one in .env (openssl rand -hex 32) and start again." >&2
+          exit 1
+        }
+        case "$$AIRFLOW_PASSWORD" in
+          ""|admin) refuse AIRFLOW_PASSWORD ;;
+        esac
+        case "$$AIRFLOW__WEBSERVER__SECRET_KEY" in
+          ""|local-dev-secret|local-airflow-webserver-secret) refuse AIRFLOW__WEBSERVER__SECRET_KEY ;;
+        esac
+        airflow db migrate
+        airflow users create --username admin --password "$$AIRFLOW_PASSWORD" --firstname Fraud --lastname Immunity --role Admin --email admin@fraud-immunity.local
+        # "create" keeps the old password if the account already exists
+        airflow users reset-password --username admin --password "$$AIRFLOW_PASSWORD"
+    restart: "no"
 
   # ----------------------------------------------------------
   # Airflow — Webserver
@@ -235,7 +259,7 @@ services:
     container_name: fil_airflow_webserver
     command: webserver
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s

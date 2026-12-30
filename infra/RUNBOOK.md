@@ -19,6 +19,7 @@
 | `POSTGRES_PASSWORD` | `.env` / Vault | 90 days | Platform Ops |
 | `AIRFLOW__CORE__FERNET_KEY` | `.env` / Vault | 180 days | Platform Ops |
 | `AIRFLOW__WEBSERVER__SECRET_KEY` | `.env` / Vault | 90 days | Platform Ops |
+| `AIRFLOW_PASSWORD` (Airflow `admin`; applied at every start. To end open sessions, also change the key above) | `.env` / Vault | 30 days | Platform Ops |
 
 ---
 

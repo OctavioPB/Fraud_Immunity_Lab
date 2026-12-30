@@ -134,6 +134,8 @@ git log --all --full-history -- .env
 | PostgreSQL DSN | `DATABASE_URL` | | |
 | Redis URL | `REDIS_URL` | | |
 | Airflow Fernet Key | `AIRFLOW__CORE__FERNET_KEY` | | |
+| Airflow Session Key | `AIRFLOW__WEBSERVER__SECRET_KEY` | | |
+| Airflow Admin Password | `AIRFLOW_PASSWORD` | | |
 | Dashboard Admin Password | `DASHBOARD_ADMIN_PASSWORD` | | |
 
 ---

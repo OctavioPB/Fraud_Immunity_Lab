@@ -91,6 +91,9 @@ jobs:
 
       - name: Airflow image can run every DAG
         run: |
+          # Airflow refuses to start without private values
+          export AIRFLOW_PASSWORD=$(openssl rand -hex 12)
+          export AIRFLOW__WEBSERVER__SECRET_KEY=$(openssl rand -hex 32)
           docker compose run --build --rm -T airflow-scheduler \
             python - < infra/check_airflow_dags.py
 

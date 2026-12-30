@@ -38,6 +38,10 @@ PINECONE_ENVIRONMENT=us-east-1-aws    # or your region
 API_SECRET_KEY=<generate: openssl rand -hex 32>
 DASHBOARD_ADMIN_PASSWORD=<choose your own>
 
+# Required — Airflow refuses to start without private values for both
+AIRFLOW_PASSWORD=<choose your own>
+AIRFLOW__WEBSERVER__SECRET_KEY=<generate: openssl rand -hex 32>
+
 # Required — protects stored account numbers; graph ingestion refuses to start without it.
 # Back it up: a new value changes every token, so stored data must be rebuilt
 PII_TOKEN_SECRET=<generate: openssl rand -hex 32>
@@ -146,7 +150,7 @@ airflow dags trigger attack_orchestrator \
   --conf '{"tenant_id": "default"}'
 
 # Or via Airflow UI: http://localhost:8080
-# Login: admin / admin
+# Login: admin / AIRFLOW_PASSWORD from .env
 ```
 
 The DAG generates synthetic fraud scenarios, injects them and runs a detection check. The result is not written to the Immunity Score yet, so the score will not change after a run (see D8 and D9 in [PLAN.md](../PLAN.md)).

@@ -28,7 +28,7 @@ log = structlog.get_logger(__name__)
 _REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 _AIRFLOW_API_URL: str = os.getenv("AIRFLOW_API_URL", "http://localhost:8080/api/v1")
 _AIRFLOW_USERNAME: str = os.getenv("AIRFLOW_USERNAME", "admin")
-_AIRFLOW_PASSWORD: str = os.getenv("AIRFLOW_PASSWORD", "admin")
+_AIRFLOW_PASSWORD: str = os.getenv("AIRFLOW_PASSWORD", "")
 
 # PostgreSQL DSN — falls back gracefully if not set
 _POSTGRES_DSN: str = get_database_url()

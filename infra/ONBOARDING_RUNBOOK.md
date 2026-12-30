@@ -124,7 +124,7 @@ airflow dags trigger onboarding_dag \
 
 # Via Airflow REST API
 curl -s -X POST http://airflow:8080/api/v1/dags/onboarding_dag/dagRuns \
-  -H "Authorization: Basic $(echo -n 'admin:admin' | base64)" \
+  -H "Authorization: Basic $(echo -n "admin:$AIRFLOW_PASSWORD" | base64)" \
   -H "Content-Type: application/json" \
   -d '{
     "conf": {"tenant_id": "acme-bank", "history_days": 90}

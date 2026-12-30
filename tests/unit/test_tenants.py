@@ -42,7 +42,10 @@ def services():
 
 
 class TestProvision:
-    def test_everything_ready(self, services: mock.Mock) -> None:
+    def test_everything_ready(
+        self, services: mock.Mock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(tenant_provisioner, "_AIRFLOW_PASSWORD", "own")
         status = TenantProvisioner().provision("acme-bank", "Acme", 50.0)
         assert status.errors == []
         assert status.fully_provisioned
@@ -63,7 +66,7 @@ class TestProvision:
         }
         scheme, credentials = request.get_header("Authorization").split()
         assert scheme == "Basic"
-        assert base64.b64decode(credentials) == b"admin:admin"
+        assert base64.b64decode(credentials) == b"admin:own"
 
     def test_unreachable_neo4j_is_reported(self, services: mock.Mock) -> None:
         services.neo4j.return_value.verify_connectivity.side_effect = OSError("down")

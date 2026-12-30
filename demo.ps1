@@ -163,7 +163,6 @@ function Set-Default {
 
 Set-Default 'NEO4J_PASSWORD'                 'neo4j_local_dev'                 'Neo4j password'
 Set-Default 'POSTGRES_PASSWORD'              'airflow'                         'Postgres/Airflow DB password'
-Set-Default 'AIRFLOW__WEBSERVER__SECRET_KEY' 'local-airflow-webserver-secret'  'Airflow webserver key'
 
 # Earlier versions used published signing keys; the API refuses them
 $publishedKeys = 'dev-only-secret-change-in-production',
@@ -190,6 +189,21 @@ $pw = $envMap['DASHBOARD_ADMIN_PASSWORD']
 if ([string]::IsNullOrWhiteSpace($pw) -or ($pw -eq 'fraud-lab-2024')) {
     $envMap['DASHBOARD_ADMIN_PASSWORD'] = New-Secret 12
     Write-Warn "DASHBOARD_ADMIN_PASSWORD had no private value - generated one (shown at the end)"
+    $dirty = $true
+}
+
+# Earlier versions used a published login and session keys; Airflow no longer starts with them
+$airflowPw = $envMap['AIRFLOW_PASSWORD']
+if ([string]::IsNullOrWhiteSpace($airflowPw) -or ($airflowPw -eq 'admin')) {
+    $envMap['AIRFLOW_PASSWORD'] = New-Secret 12
+    Write-Warn "AIRFLOW_PASSWORD had no private value - generated one (shown at the end)"
+    $dirty = $true
+}
+$airflowKey = $envMap['AIRFLOW__WEBSERVER__SECRET_KEY']
+if ([string]::IsNullOrWhiteSpace($airflowKey) -or
+    ('local-dev-secret', 'local-airflow-webserver-secret' -contains $airflowKey)) {
+    $envMap['AIRFLOW__WEBSERVER__SECRET_KEY'] = New-Secret 32
+    Write-Warn "AIRFLOW__WEBSERVER__SECRET_KEY had no private value - generated one"
     $dirty = $true
 }
 
@@ -298,6 +312,7 @@ if ($dashUp) {
 Start-Process "http://localhost:3000"
 
 $adminPwd = $envMap['DASHBOARD_ADMIN_PASSWORD']
+$airflowPwd = $envMap['AIRFLOW_PASSWORD']
 $neo4jPwd = $envMap['NEO4J_PASSWORD']
 
 $div = "  " + ("=" * 62)
@@ -316,7 +331,7 @@ Write-Host $div -ForegroundColor DarkCyan
 Write-Host ""
 Write-Host "  Credentials" -ForegroundColor White
 Write-Host "  Dashboard login   admin / $adminPwd" -ForegroundColor Yellow
-Write-Host "  Airflow login     admin / admin" -ForegroundColor Yellow
+Write-Host "  Airflow login     admin / $airflowPwd" -ForegroundColor Yellow
 Write-Host "  Neo4j login       neo4j / $neo4jPwd" -ForegroundColor Yellow
 Write-Host ""
 Write-Host "  Useful commands" -ForegroundColor White
