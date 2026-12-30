@@ -17,6 +17,7 @@ from api.services.score_calculator import (
     ScoreCalculator,
     ScoreInputs,
 )
+from tests.unit.fakes import FakeRedis
 
 
 def _make_inputs(
@@ -269,32 +270,26 @@ class TestGetScore:
 
 
 class TestRecordScenarioRun:
-    def test_writes_to_redis(self) -> None:
-        calc = ScoreCalculator()
-        mock_redis = mock.MagicMock()
-        mock_pipe = mock.MagicMock()
-        mock_redis.pipeline.return_value = mock_pipe
-        mock_pipe.__enter__ = lambda s: s
-        mock_pipe.__exit__ = mock.MagicMock(return_value=False)
-        calc._redis = mock_redis
+    def test_replaces_the_cached_score(self) -> None:
+        redis = FakeRedis({"immunity_score:acme": "{}"})
+        ScoreCalculator(redis_client=redis).record_scenario_run(
+            "acme", "phishing", recall=0.95, scenario_count=3, last_run_ms=123
+        )
+        assert redis.data == {
+            "detection_recall:acme:phishing": "0.95",
+            "last_scenario_run:acme:phishing": "123",
+            "scenario_count_30d:acme:phishing": "3",
+            "scenarios_tested_30d:acme": {"phishing"},
+        }
+        assert set(redis.ttl.values()) == {30 * 86_400}
 
-        calc.record_scenario_run("tenant-1", "phishing", recall=0.95)
-
-        mock_pipe.setex.assert_called()
-        mock_pipe.sadd.assert_called()
-        mock_pipe.execute.assert_called()
-
-    def test_invalidates_cache(self) -> None:
-        calc = ScoreCalculator()
-        mock_redis = mock.MagicMock()
-        mock_pipe = mock.MagicMock()
-        mock_redis.pipeline.return_value = mock_pipe
-        calc._redis = mock_redis
-
-        with mock.patch.object(calc, "invalidate_cache") as mock_invalidate:
-            calc.record_scenario_run("tenant-2", "smurfing", recall=0.92)
-
-        mock_invalidate.assert_called_once_with("tenant-2")
+    def test_failure_is_raised_so_the_task_retries(self) -> None:
+        redis = mock.Mock()
+        redis.pipeline.side_effect = ConnectionError("no Redis")
+        with pytest.raises(ConnectionError):
+            ScoreCalculator(redis_client=redis).record_scenario_run(
+                "acme", "phishing", recall=1.0, scenario_count=1, last_run_ms=1
+            )
 
 
 class TestBuildScenarioCoverage:

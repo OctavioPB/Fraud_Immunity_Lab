@@ -133,10 +133,14 @@ def _reset_postgres(tenant_id: str) -> list[str]:
                 (tenant_id,),
             )
             deleted = cur.rowcount
+            # Also deletes their outcomes. Otherwise old runs would count again
+            # after the next attack.
+            cur.execute("DELETE FROM scenario_runs WHERE tenant_id = %s", (tenant_id,))
+            runs = cur.rowcount
         conn.close()
         return [
-            f"PostgreSQL: deleted {deleted} score history row(s) for tenant "
-            f"'{tenant_id}'"
+            f"PostgreSQL: deleted {deleted} score history row(s) and {runs} attack "
+            f"run(s) for tenant '{tenant_id}'"
         ]
     except ImportError:
         return ["PostgreSQL: skipped (psycopg2 not installed)"]

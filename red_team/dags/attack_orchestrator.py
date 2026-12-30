@@ -17,9 +17,11 @@ Runs a full synthetic fraud attack cycle on a configurable schedule:
   log_to_audit              ← immutable record on synthetic_audit topic (Hard Rule #7)
       ↓
   trigger_detection_eval    ← drift detector check (skipped in a dry run)
+      ↓
+  record_results            ← saves the outcomes and updates the Immunity Score
 
-XCom discipline: only scenario_id (str) and scenario_dict (compact JSON) flow
-between tasks. Full event payloads go exclusively through Kafka.
+XCom discipline: only compact JSON flows between tasks: the scenario, and the injected
+transactions with tokenized accounts, so detection is tested on exactly those events.
 
 Kill-switch: RED_TEAM_ENABLED Airflow Variable (or env var) is checked in
 check_kill_switch. Any false value raises AirflowSkipException and skips all
@@ -89,7 +91,7 @@ doc_md = """
 **Trigger conditions**:
 - Scheduled: every 6 hours in staging (configurable via `ATTACK_ORCHESTRATOR_SCHEDULE`)
 - Manual: trigger with optional `conf = {"scenario_yaml": "<filename>"}` to pin a
-  scenario
+  scenario, and `"tenant_id"` to choose whose detector is tested (default: `default`)
 - Production: manual-trigger only (`schedule_interval=None`) unless explicitly changed
 
 **Kill-switch**: Set Airflow Variable `RED_TEAM_ENABLED = false` to stop all activity.
@@ -224,6 +226,10 @@ def attack_orchestrator() -> None:
             evasion_tactics=scenario_cfg.evasion_tactics,
         )
 
+        # The library file says what is tested. The agent may name a related type, and
+        # the result would then count for the wrong one.
+        generated.attack_type = scenario_cfg.attack_type
+
         import structlog
 
         structlog.get_logger(__name__).info(
@@ -287,7 +293,7 @@ def attack_orchestrator() -> None:
         """
         Translate the validated ScenarioConfig into Kafka events and publish.
         Respects SYNTHETIC_INJECTION_DRY_RUN — a dry run only logs events.
-        Full event payloads go to Kafka; only the summary is returned via XCom.
+        Returns a summary and, for a live run, the transactions to test detection on.
         Fails if Kafka does not accept every event. Retries only if none were sent.
         """
         assert_red_team_enabled()
@@ -297,13 +303,21 @@ def attack_orchestrator() -> None:
             inject_scenario,
         )
 
+        # A placeholder is never sent live, even if the setting changed mid-run
+        dry_run = validated_result["dry_run"] or is_dry_run()
+        scenario = json.loads(validated_result["scenario_json"])
+        if not dry_run:
+            from ml.embeddings.pii_tokenizer import PIITokenizer
+
+            # Created first: a missing secret must fail before anything is sent
+            tokenizer = PIITokenizer()
+
         try:
             injection = inject_scenario(
                 scenario_id=validated_result["scenario_id"],
-                scenario_dict=json.loads(validated_result["scenario_json"]),
+                scenario_dict=scenario,
                 dag_run_id=dag_run_id,
-                # A placeholder is never sent live, even if the setting changed mid-run
-                dry_run=validated_result["dry_run"] or is_dry_run(),
+                dry_run=dry_run,
             )
         except InjectionError as exc:
             if exc.delivered == 0:
@@ -324,6 +338,18 @@ def attack_orchestrator() -> None:
             "total_events": injection.total_events,
             "injected_at_ms": injection.injected_at_ms,
             "dry_run": injection.dry_run,
+            "target_segment": scenario["target_segment"],
+            "transactions": [
+                {
+                    **record,
+                    "account_id": tokenizer.tokenize(record["account_id"]),
+                    # Without the attack type, which the detector must not see
+                    "metadata": {
+                        k: record["metadata"][k] for k in ("synthetic", "origin")
+                    },
+                }
+                for record in (injection.transactions if not dry_run else [])
+            ],
         }
 
     @task(task_id="log_to_audit")
@@ -348,93 +374,67 @@ def attack_orchestrator() -> None:
 
     @task(task_id="trigger_detection_eval")
     def trigger_detection_eval(
-        scenario_id: str, injection_summary: dict[str, Any]
+        scenario_id: str, injection_summary: dict[str, Any], **context: Any
     ) -> dict[str, Any]:
         """
-        Signal the detection layer to evaluate this scenario.
+        Run the detector on the transactions that were injected.
 
-        Sprint 5: wired to anomaly_pipeline.run_scenario_detection_eval().
-        Validates Hard Rule #6: a scenario type is only considered safe to deploy
-        when the detection layer demonstrates ≥ 90% recall in staging.
-
-        Sprint 6: also triggers community detection on the injected graph.
+        Hard Rule #6: a scenario type is only considered safe to deploy when the
+        detection layer demonstrates ≥ 90% recall in staging.
         """
         import structlog
 
         log = structlog.get_logger(__name__)
 
-        # Each evaluated account costs a paid embedding call
+        # Each evaluated transaction costs a paid embedding call
         if injection_summary["dry_run"] or is_dry_run():
             log.info("detection_eval_skipped_dry_run", scenario_id=scenario_id)
             return {"scenario_id": scenario_id, "eval_status": "skipped_dry_run"}
 
-        # Retrieve the scenario dict from XCom via the injected scenario_id.
-        # Sprint 5: we pass a representative scenario dict reconstructed from context.
-        # Sprint 6: query the synthetic_audit topic for the full scenario record.
+        from ml.anomaly.anomaly_pipeline import run_scenario_detection_eval
 
-        # Build minimal scenario dict for eval — actual transaction pattern comes from
-        # the kafka_injector account pool which is transient per DAG run.
-        scenario_dict: dict[str, Any] = {
-            "scenario_id": scenario_id,
-            "attack_type": "unknown",  # enriched below if possible
-            "target_segment": "retail_banking",
-            "transaction_pattern": {},
-        }
+        conf = getattr(context.get("dag_run"), "conf", None) or {}
+        result = run_scenario_detection_eval(
+            scenario_id=scenario_id,
+            attack_type=injection_summary["attack_type"],
+            transactions=injection_summary["transactions"],
+            tenant_id=conf.get("tenant_id")
+            or os.getenv("DEFAULT_TENANT_ID", "default"),
+            account_segment=injection_summary["target_segment"],
+        )
 
-        # Generate representative synthetic account tokens for this eval run
-        # (in production these are the actual tokens from inject_to_kafka).
-        from ml.embeddings.pii_tokenizer import PIITokenizer
-
-        tokenizer = PIITokenizer()
-        eval_account_tokens = [
-            tokenizer.tokenize(f"eval_{scenario_id}_account_{i}")
-            for i in range(5)  # evaluate against 5 representative accounts
-        ]
-
-        try:
-            from ml.anomaly.anomaly_pipeline import run_scenario_detection_eval
-
-            eval_result = run_scenario_detection_eval(
-                scenario_id=scenario_id,
-                scenario_dict=scenario_dict,
-                injected_account_tokens=eval_account_tokens,
-                async_mode=False,  # synchronous in DAG task context
-            )
-
-            log.info(
-                "detection_eval_complete",
-                scenario_id=scenario_id,
-                recall=eval_result.get("recall", 0.0),
-                flagged_count=eval_result.get("flagged_count", 0),
-                hard_rule_6_passed=eval_result.get("hard_rule_6_passed", False),
-            )
-
-            if not eval_result.get("hard_rule_6_passed", True):
-                log.warning(
-                    "hard_rule_6_violation_detected",
-                    scenario_id=scenario_id,
-                    recall=eval_result.get("recall", 0.0),
-                    action_required=(
-                        "Recall below 0.90. This scenario type MUST NOT be promoted "
-                        "to production. Trigger model retraining via "
-                        "model_retraining_trigger DAG. (Hard Rule #6)"
-                    ),
-                )
-
-            return eval_result
-
-        except Exception as exc:
+        if result["eval_status"] == "complete" and not result["hard_rule_6_passed"]:
             log.warning(
-                "detection_eval_unavailable",
+                "hard_rule_6_violation_detected",
                 scenario_id=scenario_id,
-                error=str(exc),
-                note="Pinecone/Celery not available in this environment",
+                attack_type=result["attack_type"],
+                recall=result["recall"],
+                action_required=(
+                    "Recall below 0.90. This scenario type MUST NOT be promoted "
+                    "to production. Trigger model retraining via "
+                    "model_retraining_trigger DAG. (Hard Rule #6)"
+                ),
             )
-            return {
-                "scenario_id": scenario_id,
-                "eval_status": "unavailable",
-                "error": str(exc),
-            }
+        return result
+
+    @task(task_id="record_results")
+    def record_results(
+        evaluation: dict[str, Any], injection_summary: dict[str, Any], dag_run_id: str
+    ) -> dict[str, Any]:
+        """
+        Save the outcomes in PostgreSQL and update the Immunity Score.
+        A separate task, so that a retry does not repeat the paid detection calls.
+        """
+        if not evaluation.get("outcomes"):
+            return {"score_updated": False, "reason": evaluation["eval_status"]}
+
+        from api.services.scenario_results import record_results as save
+
+        return save(
+            evaluation,
+            injected_at_ms=injection_summary["injected_at_ms"],
+            dag_run_id=dag_run_id,
+        )
 
     # ── Task wiring ────────────────────────────────────────────────────────────
     dag_run_id = check_kill_switch()
@@ -443,7 +443,8 @@ def attack_orchestrator() -> None:
     validated = validate_output(generation)
     injection = inject_to_kafka(validated, dag_run_id)
     audit_id = log_to_audit(injection, validated, dag_run_id)
-    trigger_detection_eval(audit_id, injection)
+    evaluation = trigger_detection_eval(audit_id, injection)
+    record_results(evaluation, injection, dag_run_id)
 
 
 # Instantiate the DAG

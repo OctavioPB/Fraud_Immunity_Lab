@@ -14,7 +14,7 @@ const WORKFLOWS: Workflow[] = [
     id: "attack_orchestrator",
     label: "Attack Orchestrator",
     description:
-      "Generates a synthetic attack, injects it and runs a detection check. Results do not reach the score yet.",
+      "Generates a synthetic attack, injects it, runs a detection check and updates the score. Dry runs do not count.",
     schedule: "Every 6 hours by default",
   },
   {

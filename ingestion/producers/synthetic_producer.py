@@ -217,10 +217,16 @@ class SyntheticProducer:
         extra_metadata: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         record = self.build_transaction(account_id, amount, extra_metadata)
+        self.publish_transaction(record)
+        return record
+
+    def publish_transaction(self, record: dict[str, Any]) -> None:
+        """Publish a record from build_transaction(), exactly as it is."""
+        if record["metadata"].get("synthetic") != "true":
+            raise ValueError("Untagged transaction refused (Hard Rule #3)")
         self._publish(
             self._tx_topic, record, _TX_SCHEMA, getattr(self, "_tx_schema_id", 0)
         )
-        return record
 
     def produce_login(
         self,

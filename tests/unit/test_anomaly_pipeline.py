@@ -91,131 +91,78 @@ class TestBuildTransactionText:
         assert "synthetic" not in text
 
 
-class TestRunScenarioDetectionEval:
-    def _make_scenario_dict(self, attack_type: str = "phishing") -> dict:
-        return {
-            "scenario_id": "test-scenario-abc",
-            "attack_type": attack_type,
-            "complexity": "high",
-            "target_segment": "retail_banking",
-            "transaction_pattern": {"avg_amount": 500.0},
-            "evasion_tactics": ["vpn"],
-            "expected_detection_signals": ["drift"],
-            "synthetic": True,
-            "origin": "red_team",
+def _injected(count: int) -> list[dict]:
+    return [
+        {
+            **_make_transaction_event(),
+            "transaction_id": f"tx-{i}",
+            "account_id": f"t{i}",
         }
+        for i in range(count)
+    ]
 
-    def test_returns_dict_with_required_keys(self) -> None:
-        scenario = self._make_scenario_dict()
-        account_tokens = ["tok_aaa", "tok_bbb", "tok_ccc"]
 
-        # Mock run_detection_pipeline to return flagged=True for all accounts
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
-        ) as mock_pipeline:
-            mock_pipeline.return_value = {
-                "transaction_id": "eval_x",
-                "flagged": True,
-                "score": 0.5,
-                "drift_type": "personal_drift",
-            }
+class TestRunScenarioDetectionEval:
+    def _run(self, answers: list, **kwargs: str) -> tuple[dict, mock.MagicMock]:
+        """`answers`: True or False for flagged or not, or an exception."""
+        effects = [a if isinstance(a, Exception) else {"flagged": a} for a in answers]
+        target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
+        with mock.patch(target, side_effect=effects) as pipeline:
             result = run_scenario_detection_eval(
-                scenario_id="test-scenario-abc",
-                scenario_dict=scenario,
-                injected_account_tokens=account_tokens,
-                async_mode=False,
+                "sid", "phishing", _injected(len(answers)), **kwargs
             )
+        return result, pipeline
 
-        assert "scenario_id" in result
-        assert "recall" in result
-        assert "flagged_count" in result
-        assert "accounts_evaluated" in result
-        assert "eval_status" in result
-        assert "hard_rule_6_passed" in result
+    def test_each_transaction_gets_a_decision(self) -> None:
+        result, _ = self._run([True, False, RuntimeError("Pinecone down")])
+        assert [(o["transaction_id"], o["decision"]) for o in result["outcomes"]] == [
+            ("tx-0", "caught"),
+            ("tx-1", "missed"),
+            ("tx-2", "no_answer"),
+        ]
+        assert result["scenario_id"] == "sid"
+        assert result["attack_type"] == "phishing"
+        assert result["eval_status"] == "complete"
+        # No answer counts as missed
+        assert result["recall"] == pytest.approx(1 / 3, abs=1e-4)
 
-    def test_perfect_recall_passes_hard_rule_6(self) -> None:
-        scenario = self._make_scenario_dict()
-        tokens = ["tok_1", "tok_2", "tok_3", "tok_4", "tok_5"]
+    @pytest.mark.parametrize(
+        ("caught", "passed"), [(10, True), (9, True), (8, False), (0, False)]
+    )
+    def test_hard_rule_6_needs_90_percent(self, caught: int, passed: bool) -> None:
+        result, _ = self._run([i < caught for i in range(10)])
+        assert result["recall"] == pytest.approx(caught / 10)
+        assert result["hard_rule_6_passed"] is passed
 
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
-        ) as mock_pipeline:
-            mock_pipeline.return_value = {"flagged": True}
-            result = run_scenario_detection_eval(
-                "sid-001", scenario, tokens, async_mode=False
-            )
-
-        assert result["recall"] == pytest.approx(1.0)
-        assert result["hard_rule_6_passed"] is True
-
-    def test_low_recall_fails_hard_rule_6(self) -> None:
-        scenario = self._make_scenario_dict()
-        tokens = ["tok_1", "tok_2", "tok_3", "tok_4", "tok_5"]
-        call_count = [0]
-
-        def side_effect(*args, **kwargs) -> dict:
-            call_count[0] += 1
-            return {"flagged": call_count[0] <= 1}  # only first account flagged
-
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline",
-            side_effect=side_effect,
-        ):
-            result = run_scenario_detection_eval(
-                "sid-002", scenario, tokens, async_mode=False
-            )
-
-        assert result["recall"] < 0.90
+    def test_detector_down(self) -> None:
+        result, _ = self._run([OSError(), OSError()])
+        assert result["eval_status"] == "no_answer"
         assert result["hard_rule_6_passed"] is False
 
-    def test_empty_tokens_returns_no_accounts(self) -> None:
-        scenario = self._make_scenario_dict()
+    def test_no_transactions(self) -> None:
+        result, _ = self._run([])
+        assert result["eval_status"] == "no_transactions"
+        assert result["hard_rule_6_passed"] is False
 
-        result = run_scenario_detection_eval(
-            "sid-empty", scenario, [], async_mode=False
-        )
+    def test_detector_gets_the_injected_event_and_tenant(self) -> None:
+        _, pipeline = self._run([True], tenant_id="acme", account_segment="high_value")
+        call = pipeline.call_args
+        event, account_token = call.args
+        assert (event["transaction_id"], account_token) == ("tx-0", "t0")
+        assert call.kwargs["tenant_id"] == "acme"
+        assert call.kwargs["account_segment"] == "high_value"
 
-        assert result["accounts_evaluated"] == 0
-        assert result["eval_status"] == "no_accounts"
-
-    def test_accounts_evaluated_matches_token_count(self) -> None:
-        scenario = self._make_scenario_dict()
-        tokens = ["tok_a", "tok_b"]
-
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
-        ) as mock_pipeline:
-            mock_pipeline.return_value = {"flagged": False}
-            result = run_scenario_detection_eval(
-                "sid-count", scenario, tokens, async_mode=False
-            )
-
-        assert result["accounts_evaluated"] == 2
-
-    def test_pipeline_exceptions_counted_as_not_flagged(self) -> None:
-        scenario = self._make_scenario_dict()
-        tokens = ["tok_err"]
-
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline",
-            side_effect=RuntimeError("Pinecone unavailable"),
-        ):
-            result = run_scenario_detection_eval(
-                "sid-err", scenario, tokens, async_mode=False
-            )
-
-        assert result["flagged_count"] == 0
-        assert result["accounts_evaluated"] == 1
-
-    def test_scenario_id_preserved(self) -> None:
-        scenario = self._make_scenario_dict()
-
-        with mock.patch(
-            "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
-        ) as mock_pipeline:
-            mock_pipeline.return_value = {"flagged": True}
-            result = run_scenario_detection_eval(
-                "sid-preserve-me", scenario, ["tok_x"], async_mode=False
-            )
-
-        assert result["scenario_id"] == "sid-preserve-me"
+    def test_label_does_not_change_what_the_detector_reads(self) -> None:
+        """Only the tag or the attack type differs, so the text must be the same."""
+        event = _make_transaction_event()
+        labelled = {
+            **event,
+            "metadata": {
+                **event["metadata"],
+                "synthetic": "true",
+                "origin": "red_team",
+                "attack_type": "smurfing",
+                "scenario_id": "sid",
+            },
+        }
+        assert _build_transaction_text(labelled) == _build_transaction_text(event)

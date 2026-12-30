@@ -14,9 +14,27 @@ ImmunityScore (0–100) =
 
 ![Score and its four components, with demo data](img/score.png)
 
-*Demo data. In a real installation, results from attack runs do not reach the score yet, so it stays near 48.5 (D8 in [PLAN.md](../PLAN.md)).*
+*Demo data. An untested installation starts at 48.5, which is a default, not a result (D15 in [PLAN.md](../PLAN.md)).*
 
-Once results are connected, a score above **80** is intended to mean your systems detect most known attack types, and one below **60** to signal gaps a real attacker could exploit today.
+### How attack results count
+
+After each live attack run, the detector checks every injected transaction. Each one is **caught**, **missed**, or has **no answer** because the detector failed.
+
+- Recall is the share caught over the last 30 days, per tenant and attack type. No answer counts as missed.
+- An attack type counts toward Detection Coverage when its recall is at least 90%.
+- If the detector gives no answer at all, the run is stored but does not change the score.
+- Dry runs do not count.
+
+Every decision is stored in PostgreSQL (`scenario_runs` and `scenario_outcomes`).
+
+Current limits:
+
+- Attacked accounts have no normal history, so only the comparison with known fraud patterns is tested, not the behavior check (D9).
+- Known fraud patterns exist only for the `default` tenant. For other tenants, expect every attack to be missed (D16).
+- False alarms are not measured. The score assumes a 5% rate.
+- The first test of an attack type adds 1 point for diversity, even if the attack is missed.
+
+A score above **80** is intended to mean your systems detect most known attack types, and one below **60** is intended to signal gaps a real attacker could exploit today.
 
 The formula also has known weaknesses. For example, a detector that flags every transaction scores 70, above one that catches 89% of each attack type with no false alarms (60). Section 10 of the [thesis](thesis/Thesis.pdf) works through these cases and proposes a revision.
 

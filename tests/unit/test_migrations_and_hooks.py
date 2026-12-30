@@ -28,7 +28,7 @@ def test_database_url_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_every_table_used_by_the_api_has_a_migration() -> None:
     sql = " ".join(p.read_text(encoding="utf-8") for _, p in discover(MIGRATIONS_DIR))
-    created = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql))
+    created = set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", sql))
     code = " ".join(
         p.read_text(encoding="utf-8")
         for folder in ("routers", "services")

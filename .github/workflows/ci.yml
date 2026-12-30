@@ -77,7 +77,7 @@ jobs:
           python -m api.db.migrate
           python -m api.db.migrate
 
-      - name: Event flow test
+      - name: Event flow and score tests
         env:
           FIL_INTEGRATION: "1"
           KAFKA_BOOTSTRAP_SERVERS: localhost:9092
@@ -87,7 +87,7 @@ jobs:
           NEO4J_USERNAME: neo4j
           NEO4J_PASSWORD: neo4j_local_dev
           DATABASE_URL: postgresql://airflow:airflow@localhost:5432/airflow
-        run: pytest tests/integration/test_event_flow.py -v -m integration
+        run: pytest tests/integration/test_event_flow.py tests/integration/test_score_loop.py -v -m integration
 
       - name: Airflow image can run every DAG
         run: |

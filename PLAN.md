@@ -476,17 +476,20 @@ ImmunityScore (0–100) =
 **Goal: a missed attack lowers the score and a caught one raises it**
 
 ### Results
-- [ ] New tables: `scenario_runs` (tenant, scenario, version, detector) and `scenario_outcomes` (transaction, expected, decision, latency)
-- [ ] **D8** Add a `detection_results` consumer that joins decisions to injected events and records *caught*, *missed* or *no answer*. Count "no answer" as missed, and show it separately
-- [ ] Call `record_scenario_run()` with hits and trials. PostgreSQL is the source of truth; Redis is only a cache
-- [ ] **D9** Evaluate the events that were injected, with their real attack type. Give attacked accounts a normal history first, so that drift can be measured
-- [ ] **D16** Pass `tenant_id` through the orchestrator, detection, Pinecone and graph queries
+- [x] New tables: `scenario_runs` (tenant, scenario, detector, totals) and `scenario_outcomes` (transaction, decision, latency)
+- [x] **D8** Record *caught*, *missed* or *no answer* for each injected transaction and update the score. "No answer" counts as missed, unless the detector never answered: then the run is stored but not scored. The workflow does this directly for the built-in detector
+- [ ] Add a `detection_results` consumer that joins decisions to injected events, for detectors that answer later. Show "no answer" in the dashboard
+- [x] Call `record_scenario_run()` with 30-day results. PostgreSQL is the source of truth; Redis is only a cache
+- [x] **D9** Evaluate the events that were injected, with the attack type from the scenario file
+- [ ] **D9** Give attacked accounts a normal history first, so that drift can be measured. Measure false alarms at the same time: a detector that flags everything must not look good
+- [x] **D16** Pass `tenant_id` through the orchestrator, detection and results
+- [ ] **D16** Give every tenant the reference fraud profiles (only `default` has them), and pass the tenant to the graph queries
 - [ ] Measure false alarms on non-synthetic traffic only
 
 ### Honest tests
 - [ ] **D10** Remove attack types from any text or feature the detector sees. Keep reference profiles separate from test scenarios
-- [ ] **D11** Publish the event that was built, including its channel
-- [ ] Add a leak test: changing only the synthetic tag or attack type must not change the detector's decision. The tag stays on every record (Hard Rule 3)
+- [x] **D11** Publish the event that was built, including its channel
+- [x] Add a leak test: changing only the synthetic tag or attack type must not change the detector's decision. The tag stays on every record (Hard Rule 3)
 
 ### Graph
 - [ ] **D12** Remove the synthetic share from the ring risk score, rescale the weights and review the threshold
@@ -507,7 +510,7 @@ ImmunityScore (0–100) =
 - [ ] Label demo data clearly in the dashboard
 
 ### Gate
-- End-to-end test: with a detector that misses everything, the score falls; with one that catches everything, it rises
+- End-to-end test: with a detector that misses everything, the score falls; with one that catches everything, it rises. *Passes since 2026-12-30 (`tests/integration/test_score_loop.py`)*
 - A fraud ring with no synthetic data can raise a high-risk alert
 - Two tenants tested at once have independent results
 

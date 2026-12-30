@@ -43,6 +43,9 @@ _TOPIC_DETECTION_RESULTS: str = os.getenv(
 )
 _OPENAI_MODEL: str = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large")
 
+# Stored with every result, to tell detectors apart
+DETECTOR_NAME = "drift_detector"
+
 
 # ── Celery app ─────────────────────────────────────────────────────────────────
 
@@ -229,6 +232,7 @@ def detect_drift(
     self: "Task",
     embed_result: dict[str, Any],
     account_segment: str | None = None,
+    tenant_id: str = "default",
 ) -> dict[str, Any]:
     """
     Celery task: run drift detection on a pre-computed transaction embedding.
@@ -236,6 +240,7 @@ def detect_drift(
     Args:
         embed_result: Output of `embed_transaction` task.
         account_segment: Account segment string for threshold selection.
+        tenant_id: Whose profiles to compare with.
 
     Returns:
         Serialized DriftResult dict.
@@ -253,6 +258,7 @@ def detect_drift(
             transaction_id=transaction_id,
             transaction_embedding=embedding,
             account_segment=account_segment,
+            tenant_id=tenant_id,
         )
         return detector.to_detection_event(result)
     except Exception as exc:
@@ -308,6 +314,7 @@ def run_detection_pipeline(
     account_token: str,
     *,
     account_segment: str | None = None,
+    tenant_id: str = "default",
     async_mode: bool = True,
 ) -> "AsyncResult | dict[str, Any]":
     """
@@ -321,6 +328,7 @@ def run_detection_pipeline(
         transaction_event: Raw Kafka transaction event dict.
         account_token: Pre-tokenized account identifier.
         account_segment: Account segment for threshold selection.
+        tenant_id: Whose profiles to compare with.
         async_mode: If True, dispatch as async Celery chain. If False, run
             synchronously.
 
@@ -333,7 +341,7 @@ def run_detection_pipeline(
 
             pipeline = chain(
                 embed_transaction.s(transaction_event, account_token),
-                detect_drift.s(account_segment),
+                detect_drift.s(account_segment, tenant_id),
                 publish_detection_result.s(),
             )
             return pipeline.apply_async()
@@ -347,110 +355,94 @@ def run_detection_pipeline(
 
     # Synchronous fallback (used in tests and dry-run scenarios)
     embed_result = embed_transaction(transaction_event, account_token)
-    detection_event = detect_drift(embed_result, account_segment)
+    detection_event = detect_drift(embed_result, account_segment, tenant_id)
     publish_detection_result(detection_event)
     return detection_event
 
 
 def run_scenario_detection_eval(
     scenario_id: str,
-    scenario_dict: dict[str, Any],
-    injected_account_tokens: list[str],
+    attack_type: str,
+    transactions: list[dict[str, Any]],
     *,
-    async_mode: bool = False,
+    tenant_id: str = "default",
+    account_segment: str | None = None,
 ) -> dict[str, Any]:
     """
-    Run detection evaluation for a red-team scenario (called by attack_orchestrator).
+    Run the detector on the transactions a red-team scenario injected.
 
-    For each injected account token, synthesizes a representative transaction event
-    and runs the full detection pipeline. Used to validate Hard Rule #6: ≥90% recall.
+    Each one is caught, missed, or has no answer because the detector failed.
+    No answer counts as missed in the recall (Hard Rule #6: at least 90%).
 
     Args:
         scenario_id: The scenario's UUID.
-        scenario_dict: The full scenario config dict.
-        injected_account_tokens: List of tokenized account IDs that received synthetic
-            events.
-        async_mode: Whether to dispatch as Celery chain (True) or run synchronously
-            (False).
+        attack_type: Used to label the result. The detector never sees it.
+        transactions: Injected events, with tokenized accounts (Hard Rule #4).
+        tenant_id: Whose detector profiles are tested.
+        account_segment: Account segment for threshold selection.
 
     Returns:
-        {scenario_id, accounts_evaluated, flagged_count, recall, eval_status}
+        {scenario_id, tenant_id, attack_type, detector, eval_status, caught, missed,
+         no_answer, recall, hard_rule_6_passed, outcomes}
     """
-    attack_type = scenario_dict.get("attack_type", "unknown")
-    tx_pattern = scenario_dict.get("transaction_pattern") or {}
-
-    results: list[dict[str, Any]] = []
-    flagged_count = 0
-
-    for account_token in injected_account_tokens:
-        # Build a representative synthetic transaction event for this scenario
-        synthetic_event: dict[str, Any] = {
-            "transaction_id": f"eval_{scenario_id}_{account_token[:8]}",
-            "account_id": account_token,  # already tokenized
-            "amount": float(tx_pattern.get("avg_amount", 500.0)),
-            "currency": "USD",
-            "merchant_id": f"eval_merchant_{attack_type}",
-            "timestamp": int(time.time() * 1000),
-            "channel": "card_not_present",
-            "metadata": {
-                "synthetic": "true",
-                "origin": "red_team",
-                "scenario_id": scenario_id,
-                "attack_type": attack_type,
-            },
-        }
-
+    outcomes: list[dict[str, Any]] = []
+    for event in transactions:
+        started = time.monotonic()
         try:
             result = run_detection_pipeline(
-                synthetic_event,
-                account_token,
-                account_segment=scenario_dict.get("target_segment"),
-                async_mode=async_mode,
+                event,
+                event["account_id"],
+                account_segment=account_segment,
+                tenant_id=tenant_id,
+                async_mode=False,
             )
-            flagged = (
-                result.get("flagged", False) if isinstance(result, dict) else False
-            )
-            if flagged:
-                flagged_count += 1
-            results.append({"account_token": account_token, "flagged": flagged})
+            decision = "caught" if result["flagged"] else "missed"
         except Exception as exc:
             log.error(
                 "scenario_eval_detection_failed",
                 scenario_id=scenario_id,
-                account_token=account_token,
+                transaction_id=event["transaction_id"],
                 error=str(exc),
             )
-            results.append(
-                {"account_token": account_token, "flagged": False, "error": str(exc)}
-            )
+            decision = "no_answer"
+        outcomes.append(
+            {
+                "transaction_id": event["transaction_id"],
+                "decision": decision,
+                "latency_ms": round((time.monotonic() - started) * 1000),
+            }
+        )
 
-    accounts_evaluated = len(injected_account_tokens)
-    recall = flagged_count / accounts_evaluated if accounts_evaluated > 0 else 0.0
+    counts = {
+        decision: sum(o["decision"] == decision for o in outcomes)
+        for decision in ("caught", "missed", "no_answer")
+    }
+    recall = counts["caught"] / len(outcomes) if outcomes else 0.0
+    if not outcomes:
+        eval_status = "no_transactions"
+    elif counts["no_answer"] == len(outcomes):
+        eval_status = "no_answer"
+    else:
+        eval_status = "complete"
 
     log.info(
         "scenario_detection_eval_complete",
         scenario_id=scenario_id,
+        tenant_id=tenant_id,
         attack_type=attack_type,
-        accounts_evaluated=accounts_evaluated,
-        flagged_count=flagged_count,
+        eval_status=eval_status,
         recall=round(recall, 4),
-        hard_rule="Rule #6: recall must be >= 0.90 before deployment",
+        **counts,
     )
-
-    if recall < 0.90 and accounts_evaluated > 0:
-        log.warning(
-            "scenario_recall_below_threshold",
-            scenario_id=scenario_id,
-            recall=round(recall, 4),
-            hard_rule="Rule #6 VIOLATION: this scenario type must NOT be deployed",
-        )
 
     return {
         "scenario_id": scenario_id,
+        "tenant_id": tenant_id,
         "attack_type": attack_type,
-        "accounts_evaluated": accounts_evaluated,
-        "flagged_count": flagged_count,
+        "detector": DETECTOR_NAME,
+        "eval_status": eval_status,
+        **counts,
         "recall": round(recall, 4),
-        "eval_status": "complete" if accounts_evaluated > 0 else "no_accounts",
         "hard_rule_6_passed": recall >= 0.90,
+        "outcomes": outcomes,
     }

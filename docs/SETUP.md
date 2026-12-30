@@ -155,7 +155,7 @@ airflow dags trigger attack_orchestrator \
 # Login: admin / AIRFLOW_PASSWORD from .env
 ```
 
-The DAG generates synthetic fraud scenarios, injects them and runs a detection check. The result is not written to the Immunity Score yet, so the score will not change after a run (see D8 and D9 in [PLAN.md](../PLAN.md)).
+The DAG generates synthetic fraud scenarios, injects them and runs a detection check. A live run then updates the Immunity Score (see [how attack results count](IMMUNITY_SCORE.md#how-attack-results-count)); a dry run does not. Add `"scenario_yaml": "07_phishing_spear.yaml"` to `--conf` to choose the attack.
 
 > **Cost:** unless dry run is on, each run makes paid OpenAI calls, and the DAG repeats every 6 hours while it is active. See [Safety](SAFETY.md).
 

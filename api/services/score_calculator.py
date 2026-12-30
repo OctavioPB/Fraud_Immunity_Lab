@@ -153,7 +153,7 @@ class ScoreCalculator:
         Fetch per-attack-type detection recall from Redis.
 
         Keys: `detection_recall:{tenant_id}:{attack_type}`
-        Written by: anomaly_pipeline publish_detection_result + community_detection_dag.
+        Written by: record_scenario_run(), after each attack_orchestrator run.
 
         Falls back to 0.0 if no data available for an attack type.
         """
@@ -218,7 +218,7 @@ class ScoreCalculator:
         Fetch the set of attack types tested in the last 30 days from Redis.
 
         Key: `scenarios_tested_30d:{tenant_id}` — Redis Set, written by
-        attack_orchestrator log_to_audit task.
+        record_scenario_run().
         """
         try:
             r = self._get_redis()
@@ -536,11 +536,14 @@ class ScoreCalculator:
         self,
         tenant_id: str,
         attack_type: str,
+        *,
         recall: float,
+        scenario_count: int,
+        last_run_ms: int,
     ) -> None:
         """
-        Update Redis metrics after a scenario run completes.
-        Called by attack_orchestrator trigger_detection_eval task.
+        Store the 30-day results of one attack type, so the next score uses them.
+        Called by scenario_results.record_results(). Raises if Redis is unavailable.
 
         Writes:
           - detection_recall:{tenant_id}:{attack_type}
@@ -548,35 +551,22 @@ class ScoreCalculator:
           - scenarios_tested_30d:{tenant_id} (Redis Set with 30-day expiry)
           - scenario_count_30d:{tenant_id}:{attack_type}
         """
-        now_ms = int(time.time() * 1000)
         window_s = _SCENARIO_WINDOW_DAYS * 86_400
+        suffix = f"{tenant_id}:{attack_type}"
 
-        try:
-            r = self._get_redis()
-            pipe = r.pipeline()
-            pipe.setex(
-                f"detection_recall:{tenant_id}:{attack_type}",
-                window_s,
-                str(recall),
-            )
-            pipe.setex(
-                f"last_scenario_run:{tenant_id}:{attack_type}",
-                window_s,
-                str(now_ms),
-            )
-            pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
-            pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
-            pipe.incr(f"scenario_count_30d:{tenant_id}:{attack_type}")
-            pipe.expire(f"scenario_count_30d:{tenant_id}:{attack_type}", window_s)
-            pipe.execute()
+        pipe = self._get_redis().pipeline()
+        pipe.setex(f"detection_recall:{suffix}", window_s, str(recall))
+        pipe.setex(f"last_scenario_run:{suffix}", window_s, str(last_run_ms))
+        pipe.setex(f"scenario_count_30d:{suffix}", window_s, str(scenario_count))
+        pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
+        pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
+        pipe.execute()
 
-            # Invalidate cached score so next request reflects new data
-            self.invalidate_cache(tenant_id)
-            log.info(
-                "scenario_run_recorded",
-                tenant_id=tenant_id,
-                attack_type=attack_type,
-                recall=recall,
-            )
-        except Exception as exc:
-            log.error("record_scenario_run_failed", error=str(exc))
+        # Invalidate cached score so next request reflects new data
+        self.invalidate_cache(tenant_id)
+        log.info(
+            "scenario_run_recorded",
+            tenant_id=tenant_id,
+            attack_type=attack_type,
+            recall=recall,
+        )

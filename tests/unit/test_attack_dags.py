@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from ingestion.schemas.registry import deserialize, load_schema
 from red_team.scenarios.schema import load_scenario
-from tests.unit.fakes import FailError, FakeAirflow, FakeKafka
+from tests.unit.fakes import FailError, FakeAirflow, FakeKafka, FakeRedis, fake_postgres
+
+_TX = load_schema("transaction_event")
 
 _SCENARIO = {
     "attack_type": "phishing",
@@ -55,9 +58,21 @@ def kafka():
 
 @pytest.fixture
 def evaluate():
-    with mock.patch("ml.anomaly.anomaly_pipeline.run_scenario_detection_eval") as fn:
-        fn.return_value = {"recall": 0.95, "hard_rule_6_passed": True}
+    """A detector that flags every transaction."""
+    target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
+    with mock.patch(target, return_value={"flagged": True}) as fn:
         yield fn
+
+
+@pytest.fixture
+def results():
+    """PostgreSQL, with fixed 30-day totals, and Redis."""
+    postgres, redis = fake_postgres([(3, 4, 2)]), FakeRedis()
+    with (
+        mock.patch("psycopg2.connect", return_value=postgres),
+        mock.patch("redis.from_url", return_value=redis),
+    ):
+        yield mock.Mock(postgres=postgres, redis=redis)
 
 
 def _audit_records(kafka: FakeKafka) -> list[dict]:
@@ -70,7 +85,7 @@ class TestAttackOrchestrator:
         _, dag = airflow.load("attack_orchestrator")
         run = dag.run()
         assert set(run.states.values()) == {"skipped"}
-        assert len(run.states) == 7
+        assert len(run.states) == 8
 
     def test_live_run(
         self,
@@ -78,10 +93,11 @@ class TestAttackOrchestrator:
         openai_cls: mock.MagicMock,
         kafka: FakeKafka,
         evaluate: mock.MagicMock,
+        results: mock.Mock,
     ) -> None:
         airflow.variables["SYNTHETIC_INJECTION_DRY_RUN"] = "false"
         _, dag = airflow.load("attack_orchestrator")
-        run = dag.run()
+        run = dag.run(conf={"scenario_yaml": "07_phishing_spear.yaml"})
 
         assert set(run.states.values()) == {"success"}
         assert run.results["inject_to_kafka"]["total_events"] == 8
@@ -94,7 +110,56 @@ class TestAttackOrchestrator:
             assert record["dry_run"] is False
             assert record["pii_detected"] is True
         assert "victim@bank.com" not in json.dumps(run.results)
-        evaluate.assert_called_once()
+
+        # The detector was tested on the injected transactions, without their label
+        sent = [deserialize(v, _TX) for t, v in kafka.sent if t == "transactions"]
+        tested = [call.args[0] for call in evaluate.call_args_list]
+        for field in ("transaction_id", "amount", "channel", "merchant_id"):
+            assert [t[field] for t in tested] == [s[field] for s in sent]
+        for event in sent:
+            assert event["account_id"] not in json.dumps(run.results)
+            assert event["metadata"]["attack_type"] == "phishing"
+        assert "phishing" not in str(evaluate.call_args_list)
+        assert tested[0]["metadata"] == {"synthetic": "true", "origin": "red_team"}
+
+        assert run.results["record_results"] == {
+            "score_updated": True,
+            "recall_30d": 0.75,
+            "transactions_30d": 4,
+            "runs_30d": 2,
+        }
+        assert results.redis.data["detection_recall:default:phishing"] == "0.75"
+        assert results.redis.data["scenario_count_30d:default:phishing"] == "2"
+
+    def test_results_belong_to_the_tenant_of_the_run(
+        self,
+        airflow: FakeAirflow,
+        openai_cls: mock.MagicMock,
+        kafka: FakeKafka,
+        evaluate: mock.MagicMock,
+        results: mock.Mock,
+    ) -> None:
+        airflow.variables["SYNTHETIC_INJECTION_DRY_RUN"] = "false"
+        _, dag = airflow.load("attack_orchestrator")
+        dag.run(conf={"scenario_yaml": "06_smurfing.yaml", "tenant_id": "acme"})
+        assert evaluate.call_args.kwargs["tenant_id"] == "acme"
+        # The agent called it phishing; the scenario file decides
+        assert "detection_recall:acme:smurfing" in results.redis.data
+        assert not [key for key in results.redis.data if "default" in key]
+
+    def test_missing_token_secret_stops_the_run_before_anything_is_sent(
+        self,
+        airflow: FakeAirflow,
+        openai_cls: mock.MagicMock,
+        kafka: FakeKafka,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        airflow.variables["SYNTHETIC_INJECTION_DRY_RUN"] = "false"
+        monkeypatch.delenv("PII_TOKEN_SECRET")
+        _, dag = airflow.load("attack_orchestrator")
+        run = dag.run()
+        assert "PII_TOKEN_SECRET" in str(run.errors["inject_to_kafka"])
+        assert "transactions" not in kafka.topics()
 
     def test_dry_run_sends_and_pays_nothing(
         self,
@@ -114,6 +179,7 @@ class TestAttackOrchestrator:
         openai_cls.assert_not_called()
         evaluate.assert_not_called()
         assert kafka.sent == []
+        assert run.results["record_results"]["score_updated"] is False
 
     def test_placeholder_is_not_sent_if_the_setting_changes_mid_run(
         self, airflow: FakeAirflow, kafka: FakeKafka
@@ -138,7 +204,7 @@ class TestAttackOrchestrator:
         airflow.variables["SYNTHETIC_INJECTION_DRY_RUN"] = "false"
         kafka.rejected = {"logins"}
         _, dag = airflow.load("attack_orchestrator")
-        run = dag.run()
+        run = dag.run(conf={"scenario_yaml": "07_phishing_spear.yaml"})
 
         assert isinstance(run.errors["inject_to_kafka"], FailError)
         assert run.states["log_to_audit"] == "upstream_failed"
@@ -161,7 +227,7 @@ class TestAttackOrchestrator:
         _, dag = airflow.load("attack_orchestrator")
         run = dag.run(conf={"scenario_yaml": "06_smurfing.yaml"})
         assert run.results["select_scenario"] == "06_smurfing.yaml"
-        assert run.results["inject_to_kafka"]["attack_type"] == "money_laundering"
+        assert run.results["inject_to_kafka"]["attack_type"] == "smurfing"
 
     def test_unknown_pinned_scenario_fails(self, airflow: FakeAirflow) -> None:
         _, dag = airflow.load("attack_orchestrator")
@@ -175,19 +241,23 @@ class TestAttackOrchestrator:
             run = dag.run()
         assert "No scenario YAML" in str(run.errors["select_scenario"])
 
-    def test_failed_evaluation_does_not_fail_the_run(
+    def test_detector_outage_is_saved_but_does_not_change_the_score(
         self,
         airflow: FakeAirflow,
         openai_cls: mock.MagicMock,
         kafka: FakeKafka,
         evaluate: mock.MagicMock,
+        results: mock.Mock,
     ) -> None:
         airflow.variables["SYNTHETIC_INJECTION_DRY_RUN"] = "false"
         evaluate.side_effect = ConnectionError("no Pinecone")
         _, dag = airflow.load("attack_orchestrator")
-        result = dag.run().results["trigger_detection_eval"]
-        assert result["eval_status"] == "unavailable"
-        assert "no Pinecone" in result["error"]
+        run = dag.run()
+        assert run.results["trigger_detection_eval"]["eval_status"] == "no_answer"
+        assert run.results["record_results"]["score_updated"] is False
+        statements = str(results.postgres.cursor.return_value.execute.call_args_list)
+        assert "INSERT INTO scenario_runs" in statements
+        assert results.redis.data == {}
 
 
 class TestScenarioGenerator:

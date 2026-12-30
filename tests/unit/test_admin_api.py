@@ -131,8 +131,9 @@ class TestReset:
             "immunity_score:acme-two",
         }
         assert stores.run_query.call_args.args[2] == {"tenant_id": "acme"}
-        delete = stores.postgres.cursor.return_value.execute.call_args
-        assert delete.args[1] == ("acme",)
+        deletes = stores.postgres.cursor.return_value.execute.call_args_list
+        assert [d.args[1] for d in deletes] == [("acme",), ("acme",)]
+        assert "scenario_runs" in deletes[1].args[0]
 
     def test_unavailable_stores(self, client: TestClient, stores: mock.Mock) -> None:
         stores.connect.side_effect = OSError("no database")

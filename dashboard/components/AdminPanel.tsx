@@ -456,7 +456,7 @@ export default function AdminPanel() {
           detail={
             "· Redis — all detection_recall, fp_rate, scenario, and score cache keys\n" +
             "· Neo4j — all Account, Transaction, FraudRing nodes and relationships\n" +
-            "· PostgreSQL — all immunity_score_history rows"
+            "· PostgreSQL — all score history and attack results"
           }
           buttonLabel="Clear tenant data"
           buttonColor="var(--primary)"

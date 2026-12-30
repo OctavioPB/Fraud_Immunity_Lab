@@ -15,7 +15,7 @@ SyntheticProducer reads the SYNTHETIC_INJECTION_DRY_RUN env var.
 """
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
@@ -49,6 +49,8 @@ class InjectionResult:
     devices_produced: int
     injected_at_ms: int
     dry_run: bool
+    # The published records, so detection can be tested on exactly these
+    transactions: list[dict[str, Any]] = field(default_factory=list, repr=False)
 
     @property
     def total_events(self) -> int:
@@ -106,7 +108,7 @@ def inject_scenario(
     logins_n = _inject_logins(
         producer, attack_type, mix["logins"], account_pool, extra_meta
     )
-    txns_n = _inject_transactions(
+    transactions = _inject_transactions(
         producer, attack_type, mix["transactions"], account_pool, extra_meta
     )
     devices_n = _inject_devices(
@@ -129,10 +131,11 @@ def inject_scenario(
         scenario_id=scenario_id,
         attack_type=attack_type,
         logins_produced=logins_n,
-        transactions_produced=txns_n,
+        transactions_produced=len(transactions),
         devices_produced=devices_n,
         injected_at_ms=injected_at_ms,
         dry_run=producer._dry_run,
+        transactions=transactions,
     )
 
     logger.info(
@@ -185,13 +188,13 @@ def _inject_transactions(
     count: int,
     account_pool: list[str],
     extra_meta: dict[str, str],
-) -> int:
+) -> list[dict[str, Any]]:
     import random
 
     if count == 0:
-        return 0
+        return []
 
-    produced = 0
+    records: list[dict[str, Any]] = []
     for i in range(count):
         # Attack-specific amount patterns
         if attack_type == "card_fraud" and i < 3:
@@ -215,14 +218,10 @@ def _inject_transactions(
         if channel:
             record["channel"] = channel
 
-        producer.produce_transaction(
-            account_id=record["account_id"],
-            amount=record["amount"],
-            extra_metadata=extra_meta,
-        )
-        produced += 1
+        producer.publish_transaction(record)
+        records.append(record)
 
-    return produced
+    return records
 
 
 def _inject_devices(
