@@ -54,9 +54,9 @@ class TransactionConsumer(BaseConsumer):
 
     def process(self, event: dict[str, Any]) -> None:
         validated = TransactionEvent(**event)
+        # Never log the account ID (Hard Rule #4): the event ID is enough to find it
         log = logger.bind(
             transaction_id=validated.transaction_id,
-            account_id=validated.account_id,
             amount=validated.amount,
             currency=validated.currency,
             channel=validated.channel,

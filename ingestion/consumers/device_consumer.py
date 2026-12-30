@@ -36,9 +36,9 @@ class DeviceConsumer(BaseConsumer):
 
     def process(self, event: dict[str, Any]) -> None:
         validated = DeviceEvent(**event)
+        # Never log the account ID (Hard Rule #4): the event ID is enough to find it
         log = logger.bind(
             device_id=validated.device_id,
-            account_id=validated.account_id,
             event_type=validated.event_type,
             os=validated.os,
             synthetic=validated.is_synthetic,

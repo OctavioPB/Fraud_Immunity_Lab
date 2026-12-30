@@ -6,7 +6,7 @@ These are the canonical in-process representations of each event type.
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -27,6 +27,12 @@ def _to_epoch_ms(value: Any) -> Any:  # noqa: ANN401 — pydantic pre-validator
 EpochMillis = Annotated[int, BeforeValidator(_to_epoch_ms)]
 
 
+class _Event(BaseModel):
+    """Validation errors are logged, so they must not quote the event's values."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
 class GeoLocation(BaseModel):
     country: str
     city: str
@@ -34,7 +40,7 @@ class GeoLocation(BaseModel):
     lon: float
 
 
-class TransactionEvent(BaseModel):
+class TransactionEvent(_Event):
     """Validated in-process representation of a TransactionEvent."""
 
     transaction_id: str
@@ -60,7 +66,7 @@ class TransactionEvent(BaseModel):
         return datetime.utcfromtimestamp(self.timestamp / 1000)
 
 
-class LoginEvent(BaseModel):
+class LoginEvent(_Event):
     """Validated in-process representation of a LoginEvent."""
 
     session_id: str
@@ -82,7 +88,7 @@ class LoginEvent(BaseModel):
         return datetime.utcfromtimestamp(self.timestamp / 1000)
 
 
-class DeviceEvent(BaseModel):
+class DeviceEvent(_Event):
     """Validated in-process representation of a DeviceEvent."""
 
     device_id: str

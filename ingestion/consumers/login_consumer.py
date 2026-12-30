@@ -34,9 +34,9 @@ class LoginConsumer(BaseConsumer):
 
     def process(self, event: dict[str, Any]) -> None:
         validated = LoginEvent(**event)
+        # Never log the account ID (Hard Rule #4): the event ID is enough to find it
         log = logger.bind(
             session_id=validated.session_id,
-            account_id=validated.account_id,
             success=validated.success,
             country=validated.geo.country,
             synthetic=validated.is_synthetic,
