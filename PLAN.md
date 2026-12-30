@@ -451,7 +451,9 @@ ImmunityScore (0–100) =
 - [x] Repair the ESLint configuration, which crashed before checking anything
 - [x] Make the Neo4j uniqueness constraints per tenant, and look up nodes by tenant and ID together. `make seed` also upgrades existing databases
 - [x] Raise unit test coverage from 50% to the 80% that CI requires. Unit tests run whole DAGs with a small stand-in for Airflow (`tests/unit/fakes.py`)
-- [ ] Restrict `/tenants` to administrators. Any signed-in user can list, create and deactivate every tenant, and `POST /feedback/nps` accepts any `tenant_id`
+- [x] Restrict `/tenants` to administrators. The `admin` login gets the `tenants:admin` scope; any other token gets 403
+- [ ] Add customer accounts tied to one tenant. `admin` is the only login, and the tenant is chosen freely at sign-in, so customers cannot safely be given access
+- [ ] Take the tenant for `POST /feedback/nps` from the login. It accepts any `tenant_id`
 - [x] Format the repo with Black and Prettier, and apply the automatic Ruff fixes
 - [x] Fix the 261 remaining Ruff findings by hand. `random` is allowed only in seven named files that make up demo, stub or synthetic data (see `pyproject.toml`)
 - [x] Make `RED_TEAM_ENABLED` and `SYNTHETIC_INJECTION_DRY_RUN` fail safe when Airflow cannot be read, and make the attack DAG use the Airflow dry-run setting

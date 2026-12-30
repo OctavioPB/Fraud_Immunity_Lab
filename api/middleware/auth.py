@@ -19,6 +19,7 @@ Exempted paths (no auth required):
 
 403 Forbidden:
   - Token valid but missing required `tenant_id` claim
+  - Route needs administrator access and the token lacks it (`require_admin`)
 """
 
 import os
@@ -26,7 +27,7 @@ import time
 from collections.abc import Callable
 
 import structlog
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
@@ -38,6 +39,9 @@ _SECRET_KEY: str = os.getenv("API_SECRET_KEY", "dev-only-secret-change-in-produc
 
 # A ticket travels in a URL, which may be logged, so it opens the feed and nothing else
 ALERT_STREAM_SCOPE = "alerts:stream"
+
+# Allows managing every tenant, not only the one in the token
+ADMIN_SCOPE = "tenants:admin"
 
 _EXEMPT_PATHS: frozenset[str] = frozenset(
     {
@@ -98,7 +102,7 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             request.state.token_payload = {
                 "sub": "dev-user",
                 "tenant_id": "default",
-                "scopes": ["read", "write"],
+                "scopes": ["read", "write", ADMIN_SCOPE],
             }
             return await call_next(request)
 
@@ -151,6 +155,19 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
 
         request.state.token_payload = payload
         return await call_next(request)
+
+
+def require_admin(request: Request) -> None:
+    """Route dependency: reject callers whose token lacks administrator access."""
+    payload = getattr(request.state, "token_payload", None) or {}
+    if ADMIN_SCOPE not in payload.get("scopes", []):
+        log.warning(
+            "admin_access_denied",
+            path=request.url.path,
+            subject=payload.get("sub"),
+            tenant_id=payload.get("tenant_id"),
+        )
+        raise HTTPException(status_code=403, detail="Administrator access required.")
 
 
 def create_access_token(

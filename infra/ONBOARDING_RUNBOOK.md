@@ -178,7 +178,9 @@ Score will climb to 70–85 after the first successful red-team DAG run.
 
 The dashboard URL is: `http://<DASHBOARD_HOST>` (or the configured HTTPS URL).
 
-Credentials:
+> **Do not give the `admin` login to a customer.** It can manage every tenant and sign in to any of them. Customer accounts do not exist yet (see `PLAN.md`), so use this login only for your own checks.
+
+Credentials (internal staff only):
 - Username: `admin`
 - Password: see `DASHBOARD_ADMIN_PASSWORD` env var (share securely via password manager)
 - Tenant: `acme-bank`
@@ -218,7 +220,8 @@ curl -s -X DELETE http://localhost:8000/tenants/acme-bank \
   -H "Authorization: Bearer $TOKEN"
 
 # Verify
-curl -s http://localhost:8000/tenants/acme-bank | jq .active
+curl -s http://localhost:8000/tenants/acme-bank \
+  -H "Authorization: Bearer $TOKEN" | jq .active
 # Expected: false
 ```
 

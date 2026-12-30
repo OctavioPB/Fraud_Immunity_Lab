@@ -8,6 +8,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.middleware.auth import ADMIN_SCOPE, JWTAuthMiddleware, create_access_token
+from api.routers import auth as auth_router
 from api.routers import tenants as router_module
 from api.services import tenant_provisioner
 from api.services.tenant_provisioner import TenantProvisioner
@@ -118,12 +120,65 @@ class TestRecords:
             assert TenantProvisioner().deactivate("acme") is False
 
 
+def _app(*, enforce: bool = True) -> FastAPI:
+    app = FastAPI()
+    app.add_middleware(JWTAuthMiddleware, enforce=enforce)
+    app.include_router(auth_router.router)
+    app.include_router(router_module.router)
+    return app
+
+
+class TestAdminOnly:
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [
+            (method, route.path)
+            for route in router_module.router.routes
+            for method in sorted(route.methods)
+        ],
+    )
+    def test_other_users_are_refused(
+        self, services: mock.Mock, method: str, path: str
+    ) -> None:
+        """Also for their own tenant, and before anything is read or changed."""
+        token = create_access_token("analyst", "acme", scopes=["read", "write"])
+        response = TestClient(_app()).request(
+            method,
+            path.format(tenant_id="acme"),
+            headers={"Authorization": f"Bearer {token}"},
+            json={"tenant_id": "acme", "display_name": "Acme"},
+        )
+        assert response.status_code == 403
+        services.pg.assert_not_called()
+
+    def test_refused_without_auth_middleware(self, services: mock.Mock) -> None:
+        app = FastAPI()
+        app.include_router(router_module.router)
+        assert TestClient(app).get("/tenants").status_code == 403
+
+    @pytest.mark.parametrize(("username", "expected"), [("admin", 200), ("eve", 403)])
+    def test_login_decides_access(
+        self, services: mock.Mock, username: str, expected: int
+    ) -> None:
+        client = TestClient(_app())
+        users = {"admin": "pw", "eve": "pw"}
+        with mock.patch.object(auth_router, "_DEMO_USERS", users):
+            body = {"username": username, "password": users[username]}
+            login = client.post("/auth/token", json=body)
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        assert client.get("/tenants", headers=headers).status_code == expected
+
+    def test_local_development_without_login(self, services: mock.Mock) -> None:
+        assert TestClient(_app(enforce=False)).get("/tenants").status_code == 200
+
+
 class TestTenantsApi:
     @pytest.fixture
     def client(self, services: mock.Mock) -> TestClient:
-        app = FastAPI()
-        app.include_router(router_module.router)
-        return TestClient(app)
+        client = TestClient(_app())
+        token = create_access_token("admin", "default", scopes=[ADMIN_SCOPE])
+        client.headers["Authorization"] = f"Bearer {token}"
+        return client
 
     def test_create(self, client: TestClient) -> None:
         body = {"tenant_id": "acme", "display_name": "Acme"}

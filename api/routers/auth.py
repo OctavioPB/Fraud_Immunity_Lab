@@ -15,7 +15,7 @@ import structlog
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
-from api.middleware.auth import create_access_token
+from api.middleware.auth import ADMIN_SCOPE, create_access_token
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -25,6 +25,9 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 _DEMO_USERS: dict[str, str] = {
     "admin": os.getenv("DASHBOARD_ADMIN_PASSWORD", "fraud-lab-2024"),
 }
+
+# Accounts that may manage every tenant. Any other account gets no such access.
+_ADMIN_USERS: frozenset[str] = frozenset({"admin"})
 
 
 class TokenRequest(BaseModel):
@@ -62,6 +65,7 @@ async def issue_token(body: TokenRequest) -> TokenResponse:
     token = create_access_token(
         subject=body.username,
         tenant_id=body.tenant_id,
+        scopes=[ADMIN_SCOPE] if body.username in _ADMIN_USERS else [],
         expires_in_seconds=8 * 3600,
     )
     log.info("auth_token_issued", username=body.username, tenant_id=body.tenant_id)
