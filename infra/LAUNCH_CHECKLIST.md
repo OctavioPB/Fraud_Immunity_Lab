@@ -129,6 +129,7 @@ git log --all --full-history -- .env
 | OpenAI API Key | `OPENAI_API_KEY` | | |
 | Pinecone API Key | `PINECONE_API_KEY` | | |
 | JWT Signing Key | `API_SECRET_KEY` | | |
+| Account Token Secret | `PII_TOKEN_SECRET` | | |
 | Neo4j Password | `NEO4J_PASSWORD` | | |
 | PostgreSQL DSN | `DATABASE_URL` | | |
 | Redis URL | `REDIS_URL` | | |

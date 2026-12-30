@@ -38,6 +38,10 @@ PINECONE_ENVIRONMENT=us-east-1-aws    # or your region
 API_SECRET_KEY=<generate: openssl rand -hex 32>
 DASHBOARD_ADMIN_PASSWORD=<choose your own>
 
+# Required — protects stored account numbers; graph ingestion refuses to start without it.
+# Back it up: a new value changes every token, so stored data must be rebuilt
+PII_TOKEN_SECRET=<generate: openssl rand -hex 32>
+
 # Defaults work for local dev — change for staging/prod
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=password

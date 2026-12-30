@@ -59,6 +59,7 @@ def disable_red_team_in_unit_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RED_TEAM_ENABLED", "false")
     monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("PII_TOKEN_SECRET", "unit-test-value")
 
 
 @pytest.fixture

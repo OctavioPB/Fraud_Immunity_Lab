@@ -13,6 +13,7 @@
 | `OPENAI_API_KEY` | `.env` / Vault | 90 days or on compromise | Security Lead |
 | `PINECONE_API_KEY` | `.env` / Vault | 90 days or on compromise | Security Lead |
 | `API_SECRET_KEY` (JWT signing) | `.env` / Vault | 30 days or on token leak | Security Lead |
+| `PII_TOKEN_SECRET` (account tokens) | `.env` / Vault, with a backup | Only on compromise (see 2.7) | Security Lead |
 | `DASHBOARD_ADMIN_PASSWORD` | `.env` / Vault | 30 days | Platform Ops |
 | `NEO4J_PASSWORD` | `.env` / Vault | 90 days | Platform Ops |
 | `POSTGRES_PASSWORD` | `.env` / Vault | 90 days | Platform Ops |
@@ -151,6 +152,20 @@ docker compose up -d --no-deps airflow-webserver airflow-scheduler
 
 # 5. Re-enter all connections via Airflow UI or CLI
 ```
+
+---
+
+### 2.7 Account Token Secret (`PII_TOKEN_SECRET`)
+
+**Impact**: Every account token changes. Stored graph data and Pinecone profiles no longer match new events: each account appears as a new one, without history.
+
+**This is a breaking change.** Do not rotate on a schedule, only if the secret may have leaked. Losing the secret has the same effect, so keep a backup.
+
+1. Stop everything that writes tokens: `docker compose stop graph-ingestion consumer-transactions detection-worker airflow-scheduler`.
+2. Generate a new value (`openssl rand -hex 32`) and update the secret store.
+3. Delete the account data in Neo4j and the profiles in both Pinecone indexes. After a leak, the old tokens can be used to guess account numbers, so also delete backups that contain them.
+4. Start the services again with `docker compose up -d`, which applies the new value.
+5. Rebuild the graph and the profiles from the original transaction data.
 
 ---
 

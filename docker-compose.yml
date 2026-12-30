@@ -31,6 +31,7 @@ x-airflow-common: &airflow-common
     DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+    # No default: DAG tasks that tokenize account IDs fail until .env sets it
     PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
   volumes:
     # Writable: scenario_generator saves new scenarios for review
@@ -60,6 +61,7 @@ x-worker-common: &worker-common
     DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+    # No default: graph ingestion and live detection refuse to start without it
     PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
     # Off by default: each analyzed transaction makes one paid embedding call
     LIVE_DETECTION_ENABLED: ${LIVE_DETECTION_ENABLED:-false}

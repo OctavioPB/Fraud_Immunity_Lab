@@ -9,13 +9,16 @@ Malformed or schema-invalid events are routed to the dead-letter topic.
 """
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from ingestion.consumers.base_consumer import BaseConsumer
 from ingestion.schemas.models import TransactionEvent
 from ingestion.schemas.registry import deserialize, load_schema
+
+if TYPE_CHECKING:
+    from ml.embeddings.pii_tokenizer import PIITokenizer
 
 logger = structlog.get_logger(__name__)
 
@@ -34,9 +37,17 @@ class TransactionConsumer(BaseConsumer):
     """Consumes and validates transaction events from Kafka."""
 
     def __init__(self) -> None:
+        # Created before connecting: a missing secret must stop the consumer, not
+        # send every event to the dead-letter topic
+        self._tokenizer = self._create_tokenizer() if live_detection_enabled() else None
         topic = os.getenv("KAFKA_TOPIC_TRANSACTIONS", "transactions")
         super().__init__(topic=topic)
-        self._tokenizer: Any | None = None
+
+    @staticmethod
+    def _create_tokenizer() -> "PIITokenizer":
+        from ml.embeddings.pii_tokenizer import PIITokenizer
+
+        return PIITokenizer()
 
     def deserialize(self, raw: bytes) -> dict[str, Any]:
         return deserialize(raw, _SCHEMA)
@@ -66,15 +77,11 @@ class TransactionConsumer(BaseConsumer):
         Does nothing unless LIVE_DETECTION_ENABLED=true. A dispatch failure
         propagates, so the event reaches the dead-letter topic.
         """
-        if not live_detection_enabled():
+        if self._tokenizer is None:
             logger.debug("live_detection_disabled", transaction_id=event.transaction_id)
             return
 
         from ml.anomaly.anomaly_pipeline import run_detection_pipeline
-        from ml.embeddings.pii_tokenizer import PIITokenizer
-
-        if self._tokenizer is None:
-            self._tokenizer = PIITokenizer()
 
         # Hard Rule #4: the raw account ID never leaves this process
         account_token = self._tokenizer.tokenize(event.account_id)

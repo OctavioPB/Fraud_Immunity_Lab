@@ -176,6 +176,15 @@ if ([string]::IsNullOrWhiteSpace($key) -or ($publishedKeys -contains $key)) {
     $dirty = $true
 }
 
+# Earlier versions fell back to a published value; ingestion now refuses it
+$pii = $envMap['PII_TOKEN_SECRET']
+if ([string]::IsNullOrWhiteSpace($pii) -or ($pii -eq 'dev-only-secret-not-for-production')) {
+    $envMap['PII_TOKEN_SECRET'] = New-Secret 32
+    Write-Warn "PII_TOKEN_SECRET had no private value - generated one. Back it up with your data."
+    Write-Warn "Graph data and profiles stored with another value no longer match; rebuild them."
+    $dirty = $true
+}
+
 # 'fraud-lab-2024' was the published default of earlier versions; the API refuses it
 $pw = $envMap['DASHBOARD_ADMIN_PASSWORD']
 if ([string]::IsNullOrWhiteSpace($pw) -or ($pw -eq 'fraud-lab-2024')) {

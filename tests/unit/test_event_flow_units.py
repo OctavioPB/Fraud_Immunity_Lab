@@ -94,6 +94,25 @@ class TestLiveDetectionFlag:
         assert pipeline.call_args.args[0]["transaction_id"] == event["transaction_id"]
         assert "raw-account" not in str(pipeline.call_args)  # Hard Rule #4
 
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_missing_secret_stops_the_consumer_before_it_connects(
+        self, monkeypatch: pytest.MonkeyPatch, enabled: bool
+    ) -> None:
+        """Otherwise every event would go to the dead-letter topic."""
+        monkeypatch.setenv("LIVE_DETECTION_ENABLED", str(enabled).lower())
+        monkeypatch.delenv("PII_TOKEN_SECRET")
+        base = "ingestion.consumers.base_consumer"
+        with (
+            mock.patch(f"{base}.Consumer") as connect,
+            mock.patch(f"{base}.Producer"),
+        ):
+            if enabled:
+                with pytest.raises(RuntimeError, match="PII_TOKEN_SECRET"):
+                    TransactionConsumer()
+                connect.assert_not_called()
+            else:
+                TransactionConsumer()
+
 
 class TestGraphIngestion:
     def test_login_without_device_has_no_placeholder(
