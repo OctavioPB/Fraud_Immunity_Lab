@@ -342,7 +342,8 @@ services:
       JWT_ALGORITHM: HS256
       RED_TEAM_ENABLED: ${RED_TEAM_ENABLED:-true}
       SYNTHETIC_INJECTION_DRY_RUN: ${SYNTHETIC_INJECTION_DRY_RUN:-false}
-      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-fraud-lab-2024}
+      # No default: the API refuses to start until .env sets a password
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-}
     depends_on:
       kafka:
         condition: service_healthy

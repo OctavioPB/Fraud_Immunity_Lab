@@ -59,6 +59,14 @@ function New-FernetKey {
     return $b64.Replace('+', '-').Replace('/', '_')
 }
 
+function New-Password {
+    # 12 random bytes as hex, so .env and docker compose need no quoting
+    $bytes = New-Object byte[] 12
+    $rng   = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    return [BitConverter]::ToString($bytes).Replace('-', '').ToLower()
+}
+
 function Wait-Http {
     param([string]$Url, [string]$Label, [int]$MaxAttempts = 50)
     Write-Host "      waiting for $Label ..." -ForegroundColor DarkGray
@@ -153,10 +161,17 @@ function Set-Default {
 }
 
 Set-Default 'API_SECRET_KEY'                 'local-dev-secret-change-in-prod' 'insecure - dev only'
-Set-Default 'DASHBOARD_ADMIN_PASSWORD'       'fraud-lab-2024'                  'dashboard login password'
 Set-Default 'NEO4J_PASSWORD'                 'neo4j_local_dev'                 'Neo4j password'
 Set-Default 'POSTGRES_PASSWORD'              'airflow'                         'Postgres/Airflow DB password'
 Set-Default 'AIRFLOW__WEBSERVER__SECRET_KEY' 'local-airflow-webserver-secret'  'Airflow webserver key'
+
+# 'fraud-lab-2024' was the published default of earlier versions; the API refuses it
+$pw = $envMap['DASHBOARD_ADMIN_PASSWORD']
+if ([string]::IsNullOrWhiteSpace($pw) -or ($pw -eq 'fraud-lab-2024')) {
+    $envMap['DASHBOARD_ADMIN_PASSWORD'] = New-Password
+    Write-Warn "DASHBOARD_ADMIN_PASSWORD had no private value - generated one (shown at the end)"
+    $dirty = $true
+}
 
 $fk = $envMap['AIRFLOW__CORE__FERNET_KEY']
 if ((-not $fk) -or ($fk.Length -lt 32)) {

@@ -22,9 +22,30 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 
 # In production, replace with a proper identity provider.
 # Credentials are read from environment variables.
-_DEMO_USERS: dict[str, str] = {
-    "admin": os.getenv("DASHBOARD_ADMIN_PASSWORD", "fraud-lab-2024"),
-}
+#
+# The first default was published in this public repository, so it is refused too.
+_PUBLISHED_DEFAULTS: frozenset[str] = frozenset({"fraud-lab-2024"})
+
+
+def _load_users() -> dict[str, str]:
+    """Without a usable password there is no account, so no login can succeed."""
+    password = os.getenv("DASHBOARD_ADMIN_PASSWORD", "")
+    if not password.strip() or password in _PUBLISHED_DEFAULTS:
+        return {}
+    return {"admin": password}
+
+
+_DEMO_USERS: dict[str, str] = _load_users()
+
+
+def require_login_configured() -> None:
+    """Called at startup, so a missing password is noticed before anyone signs in."""
+    if not _DEMO_USERS:
+        raise RuntimeError(
+            "DASHBOARD_ADMIN_PASSWORD is not set, or is the old published default. "
+            "Set your own password in .env and start the API again."
+        )
+
 
 # Accounts that may manage every tenant. Any other account gets no such access.
 _ADMIN_USERS: frozenset[str] = frozenset({"admin"})

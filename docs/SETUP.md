@@ -37,6 +37,9 @@ PINECONE_ENVIRONMENT=us-east-1-aws    # or your region
 # Required for JWT auth
 API_SECRET_KEY=<generate: openssl rand -hex 32>
 
+# Required — the API refuses to start without it
+DASHBOARD_ADMIN_PASSWORD=<choose your own>
+
 # Defaults work for local dev — change for staging/prod
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=password
@@ -111,7 +114,7 @@ Open [http://localhost:3000/admin](http://localhost:3000/admin) and choose **Gen
 # Get a JWT
 TOKEN=$(curl -s -X POST http://localhost:8000/auth/token \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"admin","tenant_id":"default"}' \
+  -d '{"username":"admin","password":"<DASHBOARD_ADMIN_PASSWORD>","tenant_id":"default"}' \
   | jq -r .access_token)
 
 # Fetch the score

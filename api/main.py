@@ -67,6 +67,8 @@ app.include_router(admin.router)
 
 @app.on_event("startup")
 async def on_startup() -> None:
+    if _AUTH_ENABLED:
+        auth.require_login_configured()
     logger.info(
         "fraud_immunity_lab_api_started",
         version="0.6.0",

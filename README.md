@@ -57,7 +57,7 @@ You need Docker, and OpenAI and Pinecone API keys.
 ```powershell
 git clone https://github.com/OctavioPB/Fraud_Immunity_Lab.git
 cd Fraud_Immunity_Lab
-copy .env.example .env     # add your API keys
+copy .env.example .env     # add your API keys and DASHBOARD_ADMIN_PASSWORD
 .\demo.ps1                 # Windows; elsewhere use: make up && make seed
 ```
 
