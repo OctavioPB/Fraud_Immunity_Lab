@@ -84,6 +84,8 @@ make up
 
 This starts all services (Kafka, Zookeeper, Airflow, Neo4j, Redis, PostgreSQL, FastAPI, Next.js) with health checks. First run takes 2–3 minutes to pull images.
 
+Only the API (8000) and the dashboard (3000) can be reached from other computers. The other services accept connections from this computer only, because several have no login. To reach one from elsewhere, use an SSH tunnel, for example `ssh -L 7474:localhost:7474 -L 7687:localhost:7687 <user>@<host>`.
+
 ### 5. Seed topics, indexes, and graph constraints
 
 ```bash
