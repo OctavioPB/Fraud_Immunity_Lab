@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fraud Immunity Lab: An Academic Review</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600;1,9..144,300;1,9..144,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --primary: #003366; --primary-80: #1A4D80; --primary-60: #336699; --primary-30: #99BBDD; --primary-10: #E0EAF4;
+  --gold: #C8982A; --gold-light: #E8C46A; --dark: #1C1C2E; --mid: #6B7280; --light: #F4F6F9; --white: #FFFFFF;
+  --green: #27B97C; --green-ice: #E0F7EF; --red: #E03448; --red-ice: #FDE7EA; --orange: #F07020; --orange-ice: #FEF0E6;
+  --purple: #7C4DBD; --purple-ice: #EFE8F8;
+  --fd: 'Fraunces', Georgia, serif; --fb: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+}
+@page { size: Letter; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--white); color: var(--dark); font-family: var(--fb);
+  font-size: 9.1pt; line-height: 1.43; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 8.5in; height: 11in; padding: 0.5in 0.6in 0.66in; position: relative; overflow: hidden;
+  page-break-after: always; break-after: page; }
+.page::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: linear-gradient(90deg, var(--primary), var(--gold)); }
+.foot { position: absolute; bottom: 0.32in; left: 0.62in; right: 0.62in; display: flex; justify-content: space-between;
+  font-size: 7.2pt; color: var(--mid); border-top: 1px solid var(--primary-10); padding-top: 5px; }
+.foot b { font-family: var(--fd); color: var(--primary); font-weight: 600; letter-spacing: .5px; }
+.foot b i { color: var(--gold); }
+.eyebrow { font-size: 7.4pt; letter-spacing: 3.5px; text-transform: uppercase; color: var(--gold); font-weight: 600;
+  display: flex; align-items: center; gap: 10px; margin: 0 0 4px; }
+.eyebrow::before { content: ""; width: 24px; height: 1px; background: var(--gold); display: inline-block; }
+h1 { font-family: var(--fd); font-weight: 300; font-size: 19pt; line-height: 1.1; color: var(--primary); margin: 0 0 6px; }
+h1 em { font-style: italic; color: var(--gold); }
+h2 { font-family: var(--fd); font-weight: 400; font-size: 11.6pt; color: var(--primary); margin: 8px 0 2px; }
+h3 { font-size: 9.6pt; font-weight: 600; color: var(--primary-80); margin: 8px 0 2px; }
+p { margin: 0 0 5px; text-align: justify; hyphens: auto; }
+.lead { font-size: 9.7pt; color: var(--primary-80); margin-bottom: 6px; }
+code, .mono { font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace; font-size: 8.2pt; color: var(--primary-80);
+  background: var(--primary-10); padding: 0 3px; border-radius: 3px; }
+table { width: 100%; border-collapse: collapse; font-size: 7.8pt; margin: 3px 0 6px; }
+th { background: var(--primary); color: #fff; font-weight: 500; font-size: 6.9pt; letter-spacing: 1.1px; text-transform: uppercase;
+  text-align: left; padding: 3px 5px; }
+td { padding: 2.6px 5px; border-bottom: 1px solid var(--primary-10); vertical-align: top; }
+tr:nth-child(even) td { background: #F7FAFD; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.cap { font-size: 7.6pt; color: var(--mid); margin: -2px 0 8px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cols3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.box { background: var(--primary-10); border-left: 3px solid var(--primary); padding: 7px 11px; border-radius: 0 6px 6px 0; margin: 6px 0 8px; }
+.box.gold { background: #FBF4E4; border-left-color: var(--gold); }
+.box.red { background: var(--red-ice); border-left-color: var(--red); }
+.box.green { background: var(--green-ice); border-left-color: var(--green); }
+.box h4 { margin: 0 0 3px; font-size: 7.2pt; letter-spacing: 2.4px; text-transform: uppercase; color: var(--primary); }
+.box.gold h4 { color: #8A6512; } .box.red h4 { color: #9B1C2C; } .box.green h4 { color: #0D5C3A; }
+.box p, .box li { font-size: 8.1pt; margin-bottom: 2px; }
+ul, ol { margin: 0 0 6px 16px; padding: 0; } li { margin-bottom: 2px; }
+.badge { display: inline-block; padding: 0 7px; border-radius: 10px; font-size: 7pt; font-weight: 600; white-space: nowrap; }
+.b-acc { background: var(--green-ice); color: #0D5C3A; } .b-rej { background: var(--red-ice); color: #9B1C2C; }
+.b-pro { background: var(--orange-ice); color: #8A3A08; } .b-sup { background: #ECEEF2; color: #4B5563; }
+.b-na { background: var(--purple-ice); color: #4B2A85; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 8px 0; }
+.stat { background: var(--light); border-radius: 6px; padding: 7px 9px; }
+.stat .v { font-family: var(--fd); font-size: 17pt; font-weight: 300; color: var(--dark); line-height: 1; }
+.stat .v small { font-size: 8pt; color: var(--gold); font-family: var(--fb); }
+.stat .l { font-size: 6.8pt; letter-spacing: 1.6px; text-transform: uppercase; color: var(--mid); margin-top: 3px; }
+.bar { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 7.8pt; }
+.bar .lab { width: 190px; text-align: right; color: var(--mid); flex-shrink: 0; }
+.bar .track { flex: 1; height: 15px; background: var(--light); border-radius: 3px; overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 3px; color: #fff; font-size: 7pt; font-weight: 600; display: flex; align-items: center; padding-left: 6px; }
+.flow { display: flex; flex-wrap: wrap; gap: 5px; align-items: stretch; margin: 6px 0; }
+.flow .st { flex: 1 1 0; min-width: 0; background: var(--primary-10); border-radius: 5px; padding: 5px 6px; font-size: 7.2pt; line-height: 1.3; }
+.flow .st b { display: block; color: var(--primary); font-size: 7.6pt; }
+.flow .st.g { background: #FBF4E4; } .flow .st.r { background: var(--red-ice); } .flow .st.gr { background: var(--green-ice); }
+.flow .ar { align-self: center; color: var(--gold); font-weight: 700; }
+img.shot { width: 100%; border: 1px solid var(--primary-10); border-radius: 5px; display: block; }
+.fig { margin: 4px 0 8px; }
+/* cover */
+.cover { background: var(--primary); color: #fff; padding: 0.9in 0.8in;
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 48px 48px; }
+.cover::before { height: 6px; }
+.cover .series { font-size: 8pt; letter-spacing: 4px; text-transform: uppercase; color: var(--gold-light); }
+.cover h1 { color: #fff; font-size: 34pt; margin-top: 1.2in; }
+.cover h1 em { color: var(--gold-light); }
+.cover .sub { font-family: var(--fd); font-weight: 300; font-size: 13pt; color: #D7E3F0; max-width: 5.6in; margin-top: 14px; }
+.cover .ed { display: inline-block; margin-top: 22px; border: 1px solid var(--gold); color: var(--gold-light); padding: 4px 12px;
+  border-radius: 14px; font-size: 8pt; letter-spacing: 2.5px; text-transform: uppercase; }
+.cover .meta { position: absolute; bottom: 0.9in; left: 0.8in; right: 0.8in; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 20px; }
+.cover .meta .k { font-size: 7pt; letter-spacing: 3px; text-transform: uppercase; color: var(--gold-light); margin-bottom: 4px; }
+.cover .meta .vv { font-size: 10pt; color: #fff; } .cover .meta .vv span { display: block; font-size: 8.5pt; color: #B8CBE0; }
+.cover .mono-mark { position: absolute; top: 0.85in; right: 0.8in; font-family: var(--fd); font-weight: 600; font-size: 22pt; color: #fff; }
+.cover .mono-mark i { color: var(--gold-light); }
+.cover .disc { margin-top: 26px; max-width: 5.8in; font-size: 8.4pt; color: #C9D7E6; border-left: 2px solid var(--gold); padding-left: 12px; }
+.toc { columns: 1; font-size: 9pt; }
+.toc div { display: flex; gap: 8px; padding: 3.2px 0; border-bottom: 1px dotted var(--primary-30); }
+.toc div span:first-child { width: 26px; color: var(--gold); font-weight: 600; }
+.toc div span:nth-child(2) { flex: 1; } .toc div span:last-child { color: var(--mid); }
+.kw { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.kw span { font-size: 7pt; padding: 1px 8px; border-radius: 10px; background: var(--primary-10); color: var(--primary-80); }
+.small { font-size: 8pt; } .muted { color: var(--mid); }
+.page.tight { font-size: 8.75pt; line-height: 1.38; }
+.page.tight table { font-size: 7.5pt; } .page.tight td { padding: 2.2px 5px; }
+.page.tight .box p, .page.tight .box li { font-size: 7.8pt; }
+</style>
+</head>
+<body>
+<section class="page cover" id="cover">
+<div class="series">OPB Reference Series · Academic Review</div><div class="mono-mark">O<i>PB</i></div><h1>Can immunity to fraud<br><em>be measured?</em></h1><div class="sub">An engineering review of Fraud Immunity Lab, a system that attacks a fraud detector with synthetic fraud and reports the result as one score: design, implementation, evidence, and the distance between the number and what it claims.</div><div class="ed">Edition 1 · December 2026</div><div class="disc">This document is a technical and critical review, not a commercial proposal. Figures come from the project's code, tests and records, and from published research cited in the references. No real transaction and no bank's detector has been tested, so nothing here is a detection rate for real use. Most of the recent repair work, and the draft of this review, were produced by an AI coding agent at the author's request (§1.5).</div>
+<div class="meta"><div><div class="k">Author</div><div class="vv">Octavio Pérez Bravo<span>Data &amp; AI Strategy Architect</span></div></div><div><div class="k">Subject system</div><div class="vv">Fraud Immunity Lab<span>Repository state of 29 Dec 2026</span></div></div><div><div class="k">Date</div><div class="vv">December 2026<span>Edition 1</span></div></div></div>
+</section>
+<section class="page tight" id="sabs">
+<div class="eyebrow">Contents</div>
+<h1>Index</h1>
+<div class="c" style="zoom:1.14">
+<div class="toc">
+<div><span>—</span><span>Abstract</span><span class="tp" data-ref="sabs"></span></div>
+<div><span>1</span><span>Introduction: problem, research questions and scope</span><span class="tp" data-ref="s1"></span></div>
+<div><span>2</span><span>Context: the cost of fraud and the duty to validate</span><span class="tp" data-ref="s2"></span></div>
+<div><span>3</span><span>Business value: a hypothesis and its evidence</span><span class="tp" data-ref="s3"></span></div>
+<div><span>4</span><span>Theoretical framework: drift, graphs, samples and scores</span><span class="tp" data-ref="s4"></span></div>
+<div><span>5</span><span>Methodology: design science and classes of evidence</span><span class="tp" data-ref="s5"></span></div>
+<div><span>6</span><span>Architecture: the path of an attack</span><span class="tp" data-ref="s6"></span></div>
+<div><span>7</span><span>The red team: scenarios, agents and injection</span><span class="tp" data-ref="s7"></span></div>
+<div><span>8</span><span>Detection: behaviour compared with its own past</span><span class="tp" data-ref="s8"></span></div>
+<div><span>9</span><span>Fraud rings: a group is the unit of evidence</span><span class="tp" data-ref="s9"></span></div>
+<div><span>10</span><span>The Immunity Score: a formula examined</span><span class="tp" data-ref="s10"></span></div>
+<div><span>11</span><span>Safety, personal data and tenants</span><span class="tp" data-ref="s11"></span></div>
+<div><span>12</span><span>The product surface: what works on screen</span><span class="tp" data-ref="s12"></span></div>
+<div><span>·</span><span>The product surface: what the screen promises too early</span><span class="tp" data-ref="s13b"></span></div>
+<div><span>13</span><span>Decision register: 24 decisions and their evidence</span><span class="tp" data-ref="s13"></span></div>
+<div><span>·</span><span>Decision register: security, repair and rejected ideas</span><span class="tp" data-ref="s13c"></span></div>
+<div><span>14</span><span>Evaluation: what was verified, and how</span><span class="tp" data-ref="s14"></span></div>
+<div><span>15</span><span>What reading the code found: 18 defects</span><span class="tp" data-ref="s15"></span></div>
+<div><span>16</span><span>Threats to validity</span><span class="tp" data-ref="s16"></span></div>
+<div><span>17</span><span>Conclusion: answers, actual value and next steps</span><span class="tp" data-ref="s17"></span></div>
+<div><span>—</span><span>References</span><span class="tp" data-ref="sref"></span></div>
+</div>
+
+<h2>Abstract</h2>
+<p>Banks usually learn that a fraud detector has a gap after losing money through it. Fraud Immunity Lab proposes the opposite order: generate synthetic
+fraud, send it through the detector, count what is caught, and summarise the result as an <i>Immunity Score</i> from 0 to 100. This review examines the
+system as built on 29 December 2026: about 13,000 lines of backend code, a Next.js dashboard, five data stores and ten attack scenarios.</p>
+<p>The review finds a sound idea, careful safety rules and a pipeline that now runs end to end. It also finds that the central claim is not yet met.
+<b>No attack result reaches the score.</b> The score shown on a new installation is 48.5 although nothing has been tested, and the 87.1 shown in the
+demonstration comes from values written by a demo function. Of 18 defects recorded during the review, nine are fixed and nine remain, most of them in
+the measurement itself. We also show that the formula ranks a detector that flags everything (70) above one that catches 89 % of every attack type with
+no false alarms (60).</p>
+<p>The conclusion is that the project has built the laboratory but not yet the measurement. Its value today is as an engineering base and a clear research
+question. The path to a defensible number is short, known and written down.</p>
+<div class="kw"><span>fraud detection</span><span>synthetic data</span><span>red teaming</span><span>graph analytics</span><span>model validation</span><span>composite indicators</span></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>Contents</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s1">
+<div class="eyebrow">01 · Introduction</div>
+<h1>A gap found by a test costs less than <em>a gap found by a criminal</em></h1>
+<div class="c" style="zoom:1.16">
+
+<p class="lead">A fraud detector is judged by the fraud it stops. The fraud it does not see leaves no trace until a customer complains, so its failures are the
+hardest part to measure.</p>
+<h2>1.1 Motivation</h2>
+<p>The usual measures of fraud control are losses, chargebacks and confirmed cases. They share a weakness: they describe attacks that already happened.
+They also contain a selection effect, because confirmed fraud is mostly fraud that somebody detected. A new attack type does not appear in them until it
+has succeeded for some time. Security engineering met the same problem and answered it with controlled attacks on one's own systems. The project asks
+whether that answer carries over to payments.</p>
+<h2>1.2 Problem statement</h2>
+<p>Given a detector that cannot be inspected, and no labelled examples of future fraud, can synthetic attacks produce a measurement that a risk committee
+could rely on? The question has two halves. The first is engineering: produce attacks, deliver them safely, and collect the decisions. The second is
+measurement: turn those decisions into a number that means what it says. The project advanced much further on the first half than on the second.</p>
+<h2>1.3 Research questions</h2>
+<table>
+<tr><th>RQ</th><th>Question</th><th>Discussed in</th></tr>
+<tr><td>RQ1</td><td>Can synthetic fraud be generated and injected without risk of being taken for real activity?</td><td>§7, §11</td></tr>
+<tr><td>RQ2</td><td>Does the system measure whether an attack was detected?</td><td>§8, §9, §15</td></tr>
+<tr><td>RQ3</td><td>Does the Immunity Score order detectors correctly, and does it say when it does not know?</td><td>§10, §14</td></tr>
+<tr><td>RQ4</td><td>What evidence supports the system's claims, and what is its actual value today?</td><td>§14–§17</td></tr>
+</table>
+<h2>1.4 Contributions</h2>
+<ul>
+<li>A description of the architecture as built, separated from the design documents wherever the two differ (§6–§11).</li>
+<li>A register of 24 decisions with their justification, evidence and status, including those this review considers wrong (§13).</li>
+<li>An analysis of the score formula by worked cases, which reveals an ordering error (§10).</li>
+<li>A record of 18 defects, with what each one teaches about tests that pass on systems that do not work (§15).</li>
+</ul>
+<h2>1.5 Scope and conventions</h2>
+<p>The review covers branch <span class="mono">sprint-11-repair-foundation</span> at commit <span class="mono">5f985ac</span>. "Recall" is the share of attacks
+detected. "Synthetic" marks data created by the system. "Reproduced" means confirmed by running code, and "read" means found by reading it.</p>
+<div class="box"><h4>Conflict of interest</h4><p>The author owns the product. The AI agent that repaired the code also drafted this review, so it assesses part of its
+own work. To limit that effect, the review cites code, tests and recorded runs, and gives failures the same space as successes. No independent expert in fraud
+has reviewed it.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>1 · Introduction</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s2">
+<div class="eyebrow">02 · Context</div>
+<h1>Losses are large, public, and <em>measured after the fact</em></h1>
+<div class="c" style="zoom:1.15">
+
+<h2>2.1 The size of the problem</h2>
+<table>
+<tr><th>Source</th><th>What it counts</th><th>Figure</th></tr>
+<tr><td>UK Finance, Fraud Report 2026</td><td>Payment fraud losses in the UK, 2025</td><td>About £1.28 billion: £703.4 m unauthorised, £576.4 m authorised push payment (APP) fraud</td></tr>
+<tr><td>US Federal Trade Commission</td><td>Fraud losses reported by consumers, 2025</td><td>USD 15.9 billion, against 12.5 billion in 2024</td></tr>
+<tr><td>CONDUSEF, reported by Expansión</td><td>Amounts claimed by bank customers in Mexico for possible fraud, first half of 2026</td><td>MXN 11,213 million in 2.52 million claims</td></tr>
+</table>
+<p class="cap">Table 1. The three sources use different definitions and must not be added or compared. Figures were taken from press coverage of each report.</p>
+<p>All three count harm after it happened. None says how much fraud a given bank's detector would stop tomorrow, which is the quantity the project wants.</p>
+<h2>2.2 A shift towards authorised fraud</h2>
+<p>In an APP scam the real customer is persuaded to send the money. Device, password and location are all correct, so controls built for stolen credentials see
+nothing unusual. In the UK, APP losses rose 19 % in 2025. This matters for the project because its ten scenarios contain no authorised scam. A library written
+from yesterday's categories repeats, in a milder form, the weakness it was meant to correct.</p>
+<h2>2.3 The duty to validate</h2>
+<p>In April 2026 the US banking agencies replaced their 2011 guidance on model risk with SR 26-2. The guidance keeps the principle of <i>effective challenge</i>,
+asks for outcomes analysis and ongoing monitoring, and covers models bought from vendors. It is most relevant to banks with more than USD 30 billion in assets.
+It does not require synthetic testing. It does describe a need, independent evidence that a purchased detector works, that such testing could serve in part.</p>
+<h2>2.4 What the literature offers</h2>
+<table>
+<tr><th>Line of work</th><th>Contribution</th><th>Consequence for this project</th></tr>
+<tr><td>Synthetic payment data: Barse et al. (2003); PaySim (2016); AMLworld (2023)</td><td>Fraud can be simulated with complete labels, usually calibrated on real activity</td><td>The project's generators are not calibrated on any real data</td></tr>
+<tr><td>Automated red teaming: Perez et al. (2022); Rainbow Teaming (2024)</td><td>One model can produce varied test cases against another; its authors present it as one tool among many</td><td>Supports the use of a language model as generator; diversity must be measured, not assumed</td></tr>
+<tr><td>Adversarial fraud: FRAUD-RLA (2025)</td><td>Attacks that adapt to the detector's answers</td><td>The project's attacks do not adapt</td></tr>
+<tr><td>Graph methods: Blondel et al. (2008); Traag et al. (2019)</td><td>Community detection at scale, and its known failures</td><td>Louvain is used; Leiden corrects a documented defect</td></tr>
+</table>
+<h2>2.5 Existing alternatives</h2>
+<p>Mastercard announced a service that simulates fraud on card authorisation in 2019, KPMG describes consulting work on adversarial fraud testing, and breach
+simulation tools do the equivalent for cybersecurity. The scan behind this section was light, so the absence of a direct competitor should not be inferred.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>2 · Context</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s3">
+<div class="eyebrow">03 · Business value</div>
+<h1>A value hypothesis, <em>not yet a value proof</em></h1>
+<div class="c" style="zoom:1.08">
+
+<p class="lead">The system has no users outside its author. Every statement about value in this section is a hypothesis, and the table says what evidence exists.</p>
+<h2>3.1 Value mechanisms</h2>
+<table>
+<tr><th>Mechanism</th><th>Reasoning</th><th>Evidence today</th></tr>
+<tr><td>Find gaps before a loss</td><td>A missed synthetic attack points to a real weakness</td><td>None. It requires that synthetic fraud resemble real fraud, which has not been measured</td></tr>
+<tr><td>Independent evidence for validators</td><td>Model risk teams must challenge vendor models</td><td>The need is documented (§2.3). That this output would satisfy it is untested</td></tr>
+<tr><td>Comparison over time or between vendors</td><td>The same test pack on two detectors gives a fair comparison</td><td>Not possible yet: only the internal detector can be tested</td></tr>
+<tr><td>One number for executives</td><td>A score is easier to follow than ten recall figures</td><td>Built, but the number does not yet reflect tests (§10)</td></tr>
+</table>
+<h2>3.2 Who would use it</h2>
+<p>Three buyers are plausible: the head of fraud, the model risk team and the security team. They want different things. The first wants gaps, the second wants evidence
+and method, and the third wants a fit with existing red-team practice. The project's documents address the first. This review considers the second the better match,
+because a validator's duty exists whether or not there has been a loss. The question can only be settled with interviews, and none have been recorded.</p>
+<h2>3.3 The costs that matter</h2>
+<div class="cols">
+<div><h3>Running cost</h3><p>Scenario generation calls a commercial language model, limited to USD 5 per agent session. Embedding every live transaction would cost far more, which
+is why live detection is off by default. The stack also needs Kafka, Airflow, Neo4j, Redis and PostgreSQL, a heavy footprint for a pilot.</p></div>
+<div><h3>Cost of a wrong number</h3><p>A score that is too high is worse than no score, since it can justify inaction. For this product, the expected cost of a misleading 87 exceeds any
+infrastructure cost, and this asymmetry should guide its priorities.</p></div>
+</div>
+<h2>3.4 Base rates and the price of false alarms</h2>
+<p>Take one fraud in 1,000 payments and a detector with 90 % recall. The false alarm rate then determines how much work each caught fraud costs:</p>
+<table>
+<tr><th>False alarm rate</th><th class="n">False alarms per fraud caught</th><th class="n">Share of alerts that are fraud</th><th>Effect on the score</th></tr>
+<tr><td>0.1 %</td><td class="n">1.1</td><td class="n">47.4 %</td><td>−0.03 points</td></tr>
+<tr><td>0.5 %</td><td class="n">5.6</td><td class="n">15.3 %</td><td>−0.15 points</td></tr>
+<tr><td>2.0 % (shown as green in the customer guide)</td><td class="n">22.2</td><td class="n">4.3 %</td><td>−0.60 points</td></tr>
+<tr><td>3.0 % (the demo value)</td><td class="n">33.3</td><td class="n">2.9 %</td><td>−0.90 points</td></tr>
+</table>
+<p class="cap">Table 2. Calculated for this review. A thirtyfold increase in workload moves the score by less than one point.</p>
+<div class="box gold"><h4>What would have to be true</h4><p>The value hypothesis holds if (a) synthetic attacks rank detectors in the same order as real fraud does, (b) a bank allows
+tests against a staging copy of its detector, and (c) someone acts on a gap found with synthetic data. None has been tested. A single pilot could test the last two.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>3 · Business value</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s4">
+<div class="eyebrow">04 · Theoretical framework</div>
+<h1>The concepts the design <em>depends on</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>4.1 Detection by similarity</h2>
+<p>The internal detector describes each account's behaviour in text, converts it into a vector of 3,072 numbers with a language embedding model, and compares new
+activity with the stored profile by cosine similarity, cos θ = (a·b) / (‖a‖‖b‖). A low value suggests a change of behaviour. The method needs no fraud labels, which is its
+main attraction. It inherits two weaknesses. Text embeddings represent quantities poorly, so 500 and 5,000 may look alike. And a profile summary and a single
+payment are different kinds of text, so similarity can be low for ordinary activity.</p>
+<h2>4.2 Communities in a payment graph</h2>
+<p>Laundering is a property of a group, not of a payment. If accounts are nodes and transfers are edges, a ring appears as a community: many links inside, few outside. The
+Louvain method (Blondel et al., 2008) finds communities by increasing modularity. Traag et al. (2019) showed that up to 25 % of the communities it returns can be badly
+connected, and proposed Leiden, which guarantees connected ones. A community is not evidence of a crime. Families and suppliers also form communities, so a
+second step must judge each one.</p>
+<h2>4.3 How much a small test proves</h2>
+<p>A detector that catches five attacks out of five has an observed recall of 100 %. With so few trials, the true recall could be much lower. Brown, Cai and DasGupta (2001)
+recommend the Wilson interval for small samples:</p>
+<table>
+<tr><th>Result</th><th class="n">Observed</th><th class="n">95 % Wilson interval</th><th>Reading</th></tr>
+<tr><td>3 of 3</td><td class="n">100 %</td><td class="n">43.9–100 %</td><td>Compatible with a detector that misses half</td></tr>
+<tr><td>5 of 5 (the size used by the system)</td><td class="n">100 %</td><td class="n">56.6–100 %</td><td>A detector with 80 % recall passes this test 33 % of the time</td></tr>
+<tr><td>9 of 10</td><td class="n">90 %</td><td class="n">59.6–98.2 %</td><td>Meets the 90 % rule on paper, and proves little</td></tr>
+<tr><td>29 of 29</td><td class="n">100 %</td><td class="n">88.3–100 %</td><td>The smallest perfect result that supports "at least 90 %" in a one-sided 95 % test</td></tr>
+</table>
+<p class="cap">Table 3. Calculated for this review. With one miss, 46 tests are needed for the same claim; with two, 61.</p>
+<p>These figures assume independent tests. Variations of one scenario are related, so the effective sample is smaller still.</p>
+<h2>4.4 Composite indicators</h2>
+<p>A weighted sum lets a high value in one component compensate for a low value in another. That is acceptable when components are substitutes. Here they are not: fresh profiles
+do not compensate for undetected fraud. The OECD handbook on composite indicators (2008) therefore asks authors to justify weights and test the resulting order, a
+step the project had not taken and that §10 performs.</p>
+<h2>4.5 Leakage</h2>
+<p>A test leaks when the detector can see, directly or indirectly, that it is being tested. Synthetic data must carry a tag for safety and hide that tag from the detector for
+validity. The two needs conflict unless the design separates the audit view from the detector's view.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>4 · Theoretical framework</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s5">
+<div class="eyebrow">05 · Methodology</div>
+<h1>Design science, with <em>classes of evidence</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>5.1 Approach</h2>
+<p>The project follows design science (Hevner et al., 2004): build an artefact that addresses a problem, evaluate it, and record what was learned. The artefact is the system.
+The evaluation in this edition is internal, by automated tests, runs on real services and analysis of the formula. An evaluation against a detector the project did not write is
+still pending.</p>
+<h2>5.2 Timeline</h2>
+<div class="flow">
+<div class="st"><b>16–19 May 2026</b>Ten planned sprints written in four days: setup, graph, score, dashboard, tenancy, launch material</div><div class="ar">›</div>
+<div class="st"><b>29 May 2026</b>Demo mode. Ten commits in total. Several plan items still unchecked</div><div class="ar">›</div>
+<div class="st g"><b>December 2026</b>Research review. Reading and running the code uncovers 18 defects</div><div class="ar">›</div>
+<div class="st gr"><b>29 Dec 2026</b>Repair sprint: 16 commits, integration tests, 91 % unit coverage</div>
+</div>
+<p>The pattern is instructive. The first phase produced every visible part of the product, and the second discovered that several parts were not connected to one another.</p>
+<h2>5.3 Classes of evidence</h2>
+<p>To avoid mixing claims of different strength, this review labels its evidence:</p>
+<table>
+<tr><th>Class</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><span class="badge b-acc">Run</span></td><td>Executed on real services (Kafka, Neo4j, Redis, PostgreSQL, Airflow)</td><td>A ring of four accounts is found and returned by the API</td></tr>
+<tr><td><span class="badge b-na">Unit</span></td><td>Tested with substitutes for external services</td><td>541 unit tests; Airflow is replaced by a small stand-in</td></tr>
+<tr><td><span class="badge b-pro">Analysis</span></td><td>Derived from the code or formula</td><td>An untested installation scores 48.5</td></tr>
+<tr><td><span class="badge b-sup">Demo</span></td><td>Values written by the demo function. Not evidence of anything</td><td>The score of 87.1 in the screenshots</td></tr>
+<tr><td><span class="badge b-rej">None</span></td><td>Claimed in a document, without support</td><td>"Detects most known attack types above 80"</td></tr>
+</table>
+<h2>5.4 Rules that code enforces</h2>
+<p>Seven rules govern the project. Three are checked on every change by continuous integration: synthetic data must be tagged, workflows that create it must check the kill switch, and
+raw personal data must not reach the embedding step. The rule on 90 % recall is <i>not</i> enforced. The workflow only logs a warning, and the test folder that
+should block a merge (<span class="mono">tests/red_team/</span>) contains no tests.</p>
+<h2>5.5 Size of the artefact</h2>
+<div class="stats"><div class="stat"><div class="v">13,010</div><div class="l">Lines of backend code</div></div><div class="stat"><div class="v">5,853</div><div class="l">Lines of dashboard</div></div>
+<div class="stat"><div class="v">7,481</div><div class="l">Lines of tests</div></div><div class="stat"><div class="v">26</div><div class="l">Commits</div></div></div>
+<p class="cap">Counted on 29 December 2026 from tracked files. Tests are not included in the first two figures.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>5 · Methodology</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s6">
+<div class="eyebrow">06 · Architecture</div>
+<h1>The path of an attack, and <em>where it is interrupted</em></h1>
+<div class="c" style="zoom:1.10">
+
+<h2>6.1 The intended loop</h2>
+<div class="flow">
+<div class="st gr"><b>1 Select</b>Airflow picks a scenario, after checking the kill switch</div><div class="ar">›</div>
+<div class="st gr"><b>2 Generate</b>A language model writes a variation in JSON</div><div class="ar">›</div>
+<div class="st gr"><b>3 Validate</b>Schema, tags and personal data checks</div><div class="ar">›</div>
+<div class="st gr"><b>4 Inject</b>Tagged events go to Kafka and an audit record is written</div><div class="ar">›</div>
+<div class="st r"><b>5 Detect</b>Evaluates five invented accounts, not the injected events</div><div class="ar">›</div>
+<div class="st r"><b>6 Score</b>Nothing records the result</div>
+</div>
+<p class="cap">Figure 1. Green steps run end to end on real services (with a stand-in for the language model). Red steps exist in code but break the chain.</p>
+<p>Steps 1 to 4 deliver attacks. Steps 5 and 6 should turn them into knowledge. The function that would record a result, <span class="mono">record_scenario_run()</span>, is written and
+has no caller. This single missing link explains most of the critical findings in this review.</p>
+<h2>6.2 Components</h2>
+<table>
+<tr><th>Component</th><th>Technology</th><th>Responsibility</th><th>State</th></tr>
+<tr><td>Event bus</td><td>Kafka 7.7 (Confluent), Avro, Schema Registry</td><td>Transactions, logins, devices, audit, results, alerts</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>Orchestration</td><td>Airflow 2.10, eight workflows</td><td>Attack cycle, ring detection, profiles, reports, onboarding</td><td><span class="badge b-acc">Run</span> attack cycle</td></tr>
+<tr><td>Graph</td><td>Neo4j 5.25 with Graph Data Science</td><td>Accounts, transfers, devices, addresses, rings</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>Vectors</td><td>Pinecone, OpenAI embeddings</td><td>Account profiles and known fraud patterns</td><td><span class="badge b-na">Unit</span> only</td></tr>
+<tr><td>Fast state</td><td>Redis</td><td>Metrics, score cache, rate limits, live alert streams</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>Durable state</td><td>PostgreSQL 16</td><td>Score history, tenants, cost log</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>API and dashboard</td><td>FastAPI, Next.js 16</td><td>Score, coverage, rings, alerts, tenants</td><td><span class="badge b-acc">Run</span></td></tr>
+</table>
+<h2>6.3 Design against build</h2>
+<table>
+<tr><th>The documents say</th><th>The code does</th></tr>
+<tr><td>Consumers analyse live transactions</td><td>They store them. Analysis exists behind a switch that is off, because each payment would trigger a paid call</td></tr>
+<tr><td>The lab tests "your detection system"</td><td>It tests its own detector. No connector to an external one exists</td></tr>
+<tr><td>A scenario below 90 % recall cannot be deployed</td><td>A warning is logged</td></tr>
+<tr><td>Isolation Forest is part of detection (architecture page)</td><td>The decision log rejects Isolation Forest; similarity is used</td></tr>
+<tr><td>All tenants are separate</td><td>Storage and API are separated. The attack run and drift detection still ignore the tenant</td></tr>
+</table>
+<h2>6.4 Reliability of the event path</h2>
+<p>Events are written in Avro, whose schema is checked when a producer registers it. Events that a consumer rejects go to a dead-letter topic for inspection. Consumers may
+receive an event twice, so graph writes are idempotent: nodes are matched by tenant and identifier together. An integration test publishes one event of each type
+and verifies that it is stored and that nothing was rejected. Until this month every event was rejected. The library decoded timestamps as dates while the
+models required integers, and no test had crossed that boundary (§15).</p>
+<div class="box"><h4>Is the stack proportionate?</h4><p>Kafka suits a system that receives a bank's event stream. For a first pilot, in which a customer exports a file of tagged events and returns
+a file of alerts, most of this infrastructure is unnecessary. The planned batch connector would lower the cost of a first real result.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>6 · Architecture</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s7">
+<div class="eyebrow">07 · The red team</div>
+<h1>Attacks written by a model, <em>delivered by ordinary code</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>7.1 The scenario library</h2>
+<table>
+<tr><th>Family</th><th>Scenarios</th><th>Main signal to be detected</th></tr>
+<tr><td>Cards</td><td>Card not present; skimming; friendly fraud</td><td>Merchant mismatch; repeated payments; purchase followed by dispute</td></tr>
+<tr><td>Identity</td><td>Synthetic identity; first-party fraud</td><td>Account without history and sudden speed; pattern of self-initiated disputes</td></tr>
+<tr><td>Access</td><td>Targeted phishing; credential stuffing</td><td>Unusual sign-in followed by a new payee; many devices</td></tr>
+<tr><td>Movement of funds</td><td>Mule account; smurfing; layering</td><td>Money in and quickly out; amounts split; transfers over several hops</td></tr>
+</table>
+<p>Each scenario is a YAML file with typed parameters, expected signals and tags. The ten were written by the project, so "10 of 10 types tested" means coverage of its own list. Mapping
+them to MITRE's Fight Fraud Framework (2026) would provide an external reference and expose what is missing, beginning with authorised scams (§2.2).</p>
+<h2>7.2 Agents</h2>
+<p>Three agents (phishing, laundering and account takeover) ask GPT-4o for a variation of a scenario. Prompts are versioned template files that state the defensive purpose and
+demand strict JSON. The temperature is 0.9, to favour variety. The response is validated against a schema and retried up to three times, within a budget per
+session. Seven of the ten attack types have no agent and run only from their fixed definitions.</p>
+<p>The decision log says that smaller models gave invalid or trivial scenarios, but no comparison was recorded, so the claim is noted here as experience, not evidence. Variety is
+also unmeasured. Repeatedly asking for "a new variation" tends to give similar answers, and nothing in the system would notice.</p>
+<h2>7.3 Injection</h2>
+<p>Ordinary code converts a scenario into transactions, sign-ins and device events. The division is a good one: the model proposes and deterministic code executes, so tags
+and limits do not depend on the model's cooperation. Three limits reduce the realism of what is injected:</p>
+<ul>
+<li><b>Laundering chains never form.</b> Injected transfers have no receiving account, so each goes to a new random merchant and leaves no chain in the graph (D17).</li>
+<li><b>The payment channel is lost</b> when the event is rebuilt before publication (D11).</li>
+<li><b>There is no background traffic.</b> Without legitimate activity around the attack, false alarms cannot be measured.</li>
+</ul>
+<h2>7.4 Dry runs and failures</h2>
+<p>A dry run now makes no paid call: agents return a marked placeholder, and embedding and detection are skipped. If Kafka does not accept the events, the task fails. Before the repair it reported
+success with nothing sent, the most dangerous kind of failure for a test system, because an attack that never arrived looks like one that was missed, or
+worse, one that was handled. A partly sent scenario is audited and not retried, to avoid sending it twice.</p>
+<div class="box green"><h4>Evidence</h4><p>The full attack cycle was run in real Airflow and Kafka containers, dry and live, with a local stand-in for OpenAI. It has never been run with the real
+service, so the quality of generated scenarios is outside the evidence of this edition.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>7 · The red team</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s8">
+<div class="eyebrow">08 · Detection</div>
+<h1>Behaviour compared <em>with its own past</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>8.1 Two tests per transaction</h2>
+<table>
+<tr><th>Test</th><th>Question</th><th>Rule</th></tr>
+<tr><td>Personal drift</td><td>Is this unlike the account's own history?</td><td>Flag when similarity to the profile is below 0.85 (0.90 for high-value accounts)</td></tr>
+<tr><td>Known pattern</td><td>Is this like fraud we have already described?</td><td>Flag when similarity to a stored fraud pattern is 0.80 or more</td></tr>
+</table>
+<p>Either is sufficient. The design handles new attack types by adding a pattern, without training. The thresholds are round numbers chosen in advance. No data was used to set them, and
+their false alarm rate is unknown.</p>
+<h2>8.2 Why similarity, and the case against it</h2>
+<p>The decision log argues that a supervised classifier needs labels and that Isolation Forest generalises poorly to new attacks. The first argument is fair. The second was not tested
+here. Against the chosen method stand its weak treatment of numbers (§4.1), its delay and its price: every payment needs a call to an external service, which is also a
+data-sharing question for a bank. For tabular payment data, gradient boosting on numeric features (amount against history, speed, new payee, device age) is the established baseline.
+The honest status of this decision is <i>unverified</i>, and the plan compares both on the same scenarios.</p>
+<h2>8.3 The evaluation tests something else</h2>
+<p>After injection, a task evaluates detection. Reading it closely shows that it does not evaluate the attack that was sent:</p>
+<table>
+<tr><th>Property needed</th><th>What the code does</th><th>Consequence</th></tr>
+<tr><td>Same events</td><td>Creates five accounts named after the scenario</td><td>The injected events are never evaluated (D9)</td></tr>
+<tr><td>Same attack</td><td>Sets the type to "unknown" and an empty pattern, so every test is a USD 500 card payment</td><td>All scenarios are the same test</td></tr>
+<tr><td>A history to drift from</td><td>The accounts are new and have no profile</td><td>The personal drift test can never fire</td></tr>
+<tr><td>A detector that is not told</td><td>The merchant name contains the attack type, and the stored fraud patterns use the same amount and channel</td><td>The test resembles its own answer key (D10)</td></tr>
+<tr><td>Enough trials</td><td>Five per scenario</td><td>Cannot support a claim about 90 % recall (§4.3)</td></tr>
+</table>
+<p>The result, whatever its value, is then discarded, because nothing writes it to the score. When Pinecone is not configured, the check returns a recall of 0 % although nothing was
+measured, which confuses "failed" with "not tested".</p>
+<div class="box red"><h4>Consequence for RQ2</h4><p>As built, the system does not measure whether an attack was detected. This is not a matter of accuracy: the measuring step looks at other data.
+No recall figure produced by the present code should be quoted.</p></div>
+<h2>8.4 A defect in the drift test itself</h2>
+<p>A similarity of zero or less was treated as "this account has no profile", so the most extreme change of behaviour was the only one never flagged. Writing tests for the module
+exposed it. The function now distinguishes a missing profile from a very different one. Boundary values carry meaning in a detector, and using one as a signal
+for "no data" hides precisely the cases of interest.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>8 · Detection</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s9">
+<div class="eyebrow">09 · Fraud rings</div>
+<h1>When the evidence is <em>the group, not the payment</em></h1>
+<div class="c" style="zoom:1.16">
+
+<div class="cols">
+<div><h2>9.1 Method</h2>
+<p>Recent transfers are projected into a graph, Louvain divides it into communities, and each community of three or more accounts is judged by three signals. Merchants are excluded, so
+that customers of one shop do not form a "ring".</p>
+<p>Members are stored as tokens, never as account numbers. The ring identifier is derived from its sorted members, so repeating the analysis does not create duplicates. Rings at or above
+0.85 raise one alert.</p></div>
+<div class="fig"><img class="shot" src="../img/rings.png" alt="Fraud ring view"><p class="cap">Figure 2. The ring view with demo data. The rings shown are created by the demo function, not detected.</p></div>
+</div>
+<h2>9.2 The risk score</h2>
+<div class="box"><p><b>risk = 0.50 × one-way flow + 0.30 × min(1, (shared addresses + shared devices) / 5) + 0.20 × share of synthetic transfers</b></p></div>
+<table>
+<tr><th>Ring</th><th class="n">One-way</th><th class="n">Shared</th><th class="n">Synthetic</th><th class="n">Risk</th><th>Alert (≥ 0.85)</th></tr>
+<tr><td>Test ring, every signal at maximum</td><td class="n">1.0</td><td class="n">≥ 5</td><td class="n">100 %</td><td class="n">1.00</td><td><span class="badge b-acc">Yes</span></td></tr>
+<tr><td><b>Real ring, every signal at maximum</b></td><td class="n">1.0</td><td class="n">≥ 5</td><td class="n">0 %</td><td class="n"><b>0.80</b></td><td><span class="badge b-rej">Never</span></td></tr>
+<tr><td>Real laundering chain, one shared address and one device</td><td class="n">1.0</td><td class="n">2</td><td class="n">0 %</td><td class="n">0.62</td><td><span class="badge b-rej">No</span></td></tr>
+</table>
+<p class="cap">Table 4. Computed by running the project's own function.</p>
+<p>The third term adds up to 0.20 when the data is <i>labelled as synthetic</i>. The label was meant for safety and became a feature. The detector is therefore better at finding tests than
+at finding fraud, and <b>a real ring cannot raise a high-risk alert</b> (D12). This is the clearest case of leakage in the system, and the fix is small: remove the term, rescale and review the threshold.
+It remains open at the time of writing.</p>
+<h2>9.3 A feature that had never worked</h2>
+<p>Until this month, ring detection failed on every run. Neo4j rejected the graph projection, the error was caught and the task reported "no rings". The API had a second fault, a missing
+database connection, also caught, and answered with sample rings. Two silent failures in sequence produced a convincing screen. Both now fail visibly, sample rings are gone, and an
+integration test builds a chain of four accounts, detects it, reads it through the API and checks that another tenant cannot see it. <span class="badge b-acc">Run</span></p>
+<h2>9.4 Limits</h2>
+<ul>
+<li><b>One-way flow is weak evidence.</b> Salaries, rent and most purchases are also one-way. False rings have not been counted.</li>
+<li><b>The metric called "precision" is not precision.</b> It reports the share of rings that are synthetic.</li>
+<li><b>Louvain can return badly connected groups</b> (§4.2). Leiden is available in the same library and is planned.</li>
+</ul>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>9 · Fraud rings</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s10">
+<div class="eyebrow">10 · The Immunity Score</div>
+<h1>A number that answers <em>before it has asked</em></h1>
+<div class="c" style="zoom:1.08">
+
+<div class="box"><p><b>Score = 100 × (0.40 × detection coverage + 0.30 × (1 − false alarm rate) + 0.20 × profile freshness + 0.10 × scenario diversity)</b></p></div>
+<p>Coverage is the share of ten attack types with recall of 90 % or more. The weights reflect judgement: detection matters most, then the cost of false alarms, then upkeep, then breadth.</p>
+<h2>10.1 The formula, tested on cases</h2>
+<table>
+<tr><th>Detector (profiles fresh in every case)</th><th class="n">Coverage</th><th class="n">False alarms</th><th class="n">Diversity</th><th class="n">Score</th></tr>
+<tr><td>A. Nothing has been tested (new installation)</td><td class="n">0</td><td class="n">5 % (assumed)</td><td class="n">0</td><td class="n"><b>48.5</b></td></tr>
+<tr><td>B. Ten types tested, every attack missed</td><td class="n">0</td><td class="n">5 % (assumed)</td><td class="n">1.0</td><td class="n"><b>58.5</b></td></tr>
+<tr><td>C. Catches 89 % of every type, no false alarms</td><td class="n">0</td><td class="n">0 %</td><td class="n">1.0</td><td class="n"><b>60.0</b></td></tr>
+<tr><td>D. Flags every transaction as fraud</td><td class="n">1.0</td><td class="n">100 %</td><td class="n">1.0</td><td class="n"><b>70.0</b></td></tr>
+<tr><td>E. The demonstration data</td><td class="n">0.7</td><td class="n">3 %</td><td class="n">1.0</td><td class="n"><b>87.1</b></td></tr>
+</table>
+<p class="cap">Table 5. Calculated from the formula in the code.</p>
+<p>Three conclusions follow. <b>Not knowing looks like average performance</b>: A receives almost half the points from an assumed false alarm rate and from having no profiles to go stale.
+<b>Failing improves the score</b>: B missed everything and gained ten points for having tried. <b>The order is wrong</b>: D is useless in practice and ranks above C, which is close to
+excellent. The threshold causes the last effect, since 89 % and 0 % count the same.</p>
+<div class="cols">
+<div class="fig"><img class="shot" src="../img/untested.png" alt="Score with nothing tested"><p class="cap">Figure 3. New installation, nothing tested: 49 (rounded), with two components marked "Healthy".</p></div>
+<div class="fig"><img class="shot" src="../img/score.png" alt="Score with demo data"><p class="cap">Figure 4. After loading demo data: 87. No detector was run.</p></div>
+</div>
+<h2>10.2 Where the inputs come from</h2>
+<p>Only the demo function writes recall by attack type, diversity and the false alarm rate. In a real installation the first two therefore stay at zero and the third at its assumed 5 %, so
+the score stays near 48.5 whatever the detector does. In a strict sense, the system has never displayed a measured score.</p>
+<h2>10.3 A revised design</h2>
+<table>
+<tr><th>Today</th><th>Proposed (not built)</th></tr>
+<tr><td>Share of types above a threshold</td><td>Lower confidence bound of recall for each type, weighted by expected loss</td></tr>
+<tr><td>1 − false alarm rate</td><td>Comparison with the customer's target rate; false alarms per fraud caught</td></tr>
+<tr><td>Freshness inside the score</td><td>A separate health indicator, since it measures upkeep and not protection</td></tr>
+<tr><td>Types tested, from the project's own list</td><td>Techniques tested, from an external framework</td></tr>
+<tr><td>Always a number</td><td>"Not tested" until a minimum number of trials exists</td></tr>
+</table>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>10 · The Immunity Score</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s11">
+<div class="eyebrow">11 · Safety and isolation</div>
+<h1>A system that creates fraud <em>must be easy to stop</em></h1>
+<div class="c" style="zoom:1.10">
+
+<p class="lead">Safety is the most mature part of the project. Its principle after the repair is that any doubt resolves to "off".</p>
+<h2>11.1 Controls and their evidence</h2>
+<table>
+<tr><th>Control</th><th>How it works</th><th>Evidence</th></tr>
+<tr><td>Kill switch</td><td>First task of every workflow that creates synthetic data. If the setting cannot be read, the workflow stops</td><td><span class="badge b-na">Unit</span> and a check in CI</td></tr>
+<tr><td>Dry run</td><td>Any value other than "false" means dry. Nothing is sent and nothing is paid. If the setting was never created, runs are live, a known gap</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>Permanent tags</td><td>Added by the producer, not by the caller, so a caller cannot forget them</td><td><span class="badge b-acc">Run</span> and a check in CI</td></tr>
+<tr><td>Audit trail</td><td>Every scenario, including failed attempts, goes to an append-only topic. If Kafka is down, records remain only in the task logs</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>Spending limit</td><td>A budget per agent session. A budget of zero blocks every call</td><td><span class="badge b-na">Unit</span></td></tr>
+</table>
+<p>The history of two of these controls is worth recording. A budget of zero was once read as "not set" and became five dollars. And when Airflow could not be reached, the switch fell back to a
+default. Both came from the same habit of using a convenient default where the safe answer was to stop.</p>
+<h2>11.2 Personal data</h2>
+<p>Account identifiers become tokens by HMAC-SHA256 with a secret key before reaching the graph or the embeddings. The same input always gives the same token, so behaviour can be followed without
+knowing the person. This is pseudonymisation, not anonymisation: whoever holds the key can test guesses, and account numbers are few enough to try. Free text is searched for patterns such as
+card numbers and redacted. The filter had confused 2.7 % of the system's own scenario identifiers with account numbers, which corrupted the audit trail it was protecting.</p>
+<h2>11.3 Tenants</h2>
+<p>Institutions share the infrastructure and are separated by a tenant identifier taken from the signed login token. The review found the separation incomplete, and repaired part of it:</p>
+<table>
+<tr><th>Finding</th><th>State</th></tr>
+<tr><td>Graph identifiers were unique across all tenants, so two banks could overwrite each other's accounts</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>Anyone could open any tenant's live alerts. A 60-second ticket is now required</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>Any signed-in user could create or deactivate tenants. An administrator scope is now required</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>The attack run and drift detection ignore the tenant (D16)</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>There is one shared login, <span class="mono">admin</span>, and the tenant is typed in at sign-in. The sign-in page also displays the default password</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>The feedback form accepts any tenant's identifier</td><td><span class="badge b-rej">Open</span></td></tr>
+</table>
+<div class="box red"><h4>Consequence</h4><p>The system is not ready to hold two customers' data. Isolation between tenants means little while one shared account can enter any of them.</p></div>
+<h2>11.4 Dual use</h2>
+<p>A catalogue of attacks that evade detection has value to criminals. The present scenarios describe well-known patterns at a level found in public guidance. The planned adaptive attacks, which would search for
+what a specific detector misses, are more sensitive. The plan restricts them to authorised, non-production targets after a safety review. This review agrees, and adds
+that reports should give the customer the weakness and the fix, never a reusable recipe.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>11 · Safety and isolation</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s12">
+<div class="eyebrow">12 · The product surface</div>
+<h1>One page, read <em>from the number down</em></h1>
+<div class="c" style="zoom:1.16">
+
+<p>The dashboard is a single page in the brand's style: the score and its trend, the four components, a table of attack types, the ring view, live alerts and the state of the workflows. An information page explains
+the system to business and technical readers, and an administration page loads or clears demo data.</p>
+<div class="fig"><img class="shot" src="../img/dashboard.png" alt="Dashboard" style="max-height:3.55in;object-fit:cover;object-position:top"><p class="cap">Figure 5. The top of the dashboard, with demo data.</p></div>
+<div class="cols">
+<div class="fig"><img class="shot" src="../img/alerts.png" alt="Live alerts"><p class="cap">Figure 6. The live feed. Demo alerts carry the label "Demo · Synthetic".</p></div>
+<div><h2>12.1 The live feed</h2><p>Alerts travel from Kafka to one Redis stream per tenant and from there to the browser through a WebSocket. Earlier versions invented alerts when none existed. The feed now shows only
+stored ones, and says so when it is unavailable.</p></div>
+</div>
+<h2>12.2 Good decisions</h2>
+<ul>
+<li>The login token is kept in a cookie that scripts cannot read, which limits the damage of an injected script.</li>
+<li>Coverage is shown for each attack type. The table is more useful than the score, because it names the gap.</li>
+<li>Rings and alerts are labelled as synthetic, which prevents a test from being read as an incident.</li>
+</ul>
+<h2>12.3 Usability</h2>
+<p>No user has been observed with the product. The page suits an executive's glance better than an analyst's work: there is no way to open a missed attack, see why it was missed or export the evidence.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>12 · The product surface</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s13b">
+<div class="eyebrow">12 · The product surface (II)</div>
+<h1>Three places where the screen <em>says more than it knows</em></h1>
+<div class="c" style="zoom:1.16">
+
+<div class="cols">
+<div class="fig"><img class="shot" src="../img/redteam.png" alt="Red-team status"><p class="cap">Figure 7. "Red-Team Status". Every value in this panel is a constant.</p></div>
+<div><h2>12.4 A status that is not a status</h2>
+<p>The four "Success" labels, the times of the last run, the "14 scenarios this week" and the message <span class="mono">RED_TEAM_ENABLED=true</span> are written into the component. They were on screen while these
+images were taken, on an installation where no workflow had ever run.</p></div>
+</div>
+<p>The last item is the most serious. A person who has used the kill switch and looks at this panel is told that the attack workflows are active. The reverse case, a panel that says "off" while attacks run, would be
+worse, but either one makes the control untrustworthy. The panel also says "Hourly", while the workflow is scheduled every six hours.</p>
+<div class="cols">
+<div><h2>12.5 "100 % coverage, 0 gaps"</h2>
+<p>The heading of the attack table counts types <i>tested</i>. In the demo data three types fail the 90 % rule, yet the heading reads "0 gaps" in green. Their status is "Needs run", which suggests
+that running the test again would help. The detector is what needs work.</p>
+<p>The scenario counts in the same table range from 2 to 5 for each type. As §4.3 shows, no recall can be claimed from so few trials, and the percentages (94 %, 91 %, 97 %) could not
+even result from them: with five trials the possible values are 0, 20, 40, 60, 80 and 100 %.</p></div>
+<div class="fig"><img class="shot" src="../img/scenarios.png" alt="Attack scenario map"><p class="cap">Figure 8. The attack table with demo data.</p></div>
+</div>
+<h2>12.6 A score without a label</h2>
+<p>Demo alerts and rings are marked. The demo <i>score</i>, its history and its recall figures are not. A screenshot of the 87 would carry no sign that it was invented, and it is the image most likely to be
+shared.</p>
+<div class="box gold"><h4>The pattern</h4><p>Each case began as a reasonable placeholder for a demonstration and stayed after the reason for it had passed. In a product whose purpose is to reveal false confidence, placeholders that
+look like results are a defect of substance and not of appearance. The rule this review proposes: <b>a screen shows a measured value, or says that there is none.</b></p></div>
+<h2>12.7 Documents</h2>
+<p>The customer guide follows the same pattern. It publishes service commitments (99.5 % availability, alerts within five minutes) that nothing measures, and says that recall reflects "your detection stack".
+Both statements should wait for the features they describe.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>12 · What the screen promises</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s13">
+<div class="eyebrow">13 · Decision register (I)</div>
+<h1>24 decisions, <em>each with its justification</em></h1>
+<div class="c" style="zoom:1.16">
+
+<p class="small">The original decisions come from the project's decision log (May 2026). The last column is this review's assessment: <b>Keep</b>, supported by evidence or sound reasoning; <b>Unverified</b>, reasonable but untested;
+<b>Change</b>, contradicted by evidence.</p>
+<table>
+<tr><th>#</th><th>Decision</th><th>Justification given</th><th>Evidence found</th><th>View</th></tr>
+<tr><td>1</td><td>Kafka instead of a managed queue</td><td>Replay, several consumers, order within a partition, schemas</td><td>Works. Heavy for a pilot (§6.4)</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>2</td><td>Avro with a schema registry instead of JSON</td><td>Rejects incompatible changes early</td><td>Did not prevent D1, where types were valid on both sides but different</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>3</td><td>Topics are never created automatically</td><td>A misspelt topic should fail, not lose events</td><td>Confirmed: a run without topics failed</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>4</td><td>Neo4j with its data science library</td><td>Rings are paths; community detection included</td><td>Integration test detects a ring</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>5</td><td>Louvain for communities</td><td>Mature and fast</td><td>Known defect, corrected by Leiden (Traag et al., 2019)</td><td><span class="badge b-rej">Change</span></td></tr>
+<tr><td>6</td><td>Queries always with parameters</td><td>Prevents injection of query code</td><td>Read: no exception found</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>7</td><td>Pinecone instead of a self-hosted store</td><td>Managed; filters by metadata</td><td>Never run against the real service here</td><td><span class="badge b-pro">Unverified</span></td></tr>
+<tr><td>8</td><td>Similarity of text embeddings as detector</td><td>No labels; new patterns without training</td><td>No comparison. Weak on numbers; a paid call per payment</td><td><span class="badge b-pro">Unverified</span></td></tr>
+<tr><td>9</td><td>Thresholds 0.85, 0.90 and 0.80</td><td>High-value accounts watched more closely</td><td>No data behind them; false alarm rate unknown</td><td><span class="badge b-pro">Unverified</span></td></tr>
+<tr><td>10</td><td>GPT-4o as generator</td><td>Follows schemas; smaller models failed</td><td>Comparison not recorded</td><td><span class="badge b-pro">Unverified</span></td></tr>
+<tr><td>11</td><td>The model proposes, code executes</td><td>Tags and limits independent of the model</td><td>Tags verified in published events</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>12</td><td>Airflow for orchestration</td><td>Retries, dependencies, visible runs</td><td>Runs now; containers lacked the project's code until December</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>13</td><td>Score weights 40/30/20/10</td><td>Judgement of importance</td><td>Wrong order of detectors (§10.1)</td><td><span class="badge b-rej">Change</span></td></tr>
+<tr><td>14</td><td>90 % recall as pass mark, by observed value</td><td>One miss in ten tolerated as noise</td><td>Five trials cannot support it (§4.3)</td><td><span class="badge b-rej">Change</span></td></tr>
+</table>
+<h2>13.1 Reading the register</h2>
+<p>The infrastructure decisions hold up well. The doubtful ones concentrate in detection and measurement. The justification of decision 14 shows the difficulty: the log argues that 85 % would be "statistically significant"
+evidence of a gap, but significance depends on the number of trials, which the log does not mention.</p>
+<p>The register also shows an uneven standard of proof. The log contains long arguments for the choice of web framework, a decision that is easy to reverse, and one paragraph for the pass mark, on which
+the meaning of the product depends.</p>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>13 · Decision register</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s13c">
+<div class="eyebrow">13 · Decision register (II)</div>
+<h1>Decisions of the repair, and <em>ideas set aside</em></h1>
+<div class="c" style="zoom:1.16">
+
+<table>
+<tr><th>#</th><th>Decision</th><th>Justification</th><th>Evidence found</th><th>View</th></tr>
+<tr><td>15</td><td>Tokens by HMAC instead of encryption</td><td>Stable for look-ups; not reversible without guessing</td><td>Tests; limits in §11.2</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>16</td><td>Shared stores separated by tenant identifier</td><td>One database per tenant does not scale</td><td>Three breaches found and fixed, one open</td><td><span class="badge b-acc">Keep</span> with tests</td></tr>
+<tr><td>17</td><td>Signed tokens without server sessions</td><td>Simple</td><td>Cannot be revoked before eight hours</td><td><span class="badge b-pro">Unverified</span></td></tr>
+<tr><td>18</td><td>Amounts in whole currency units</td><td>Schema said cents, code used dollars</td><td>Decided by the owner in December; texts aligned</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>19</td><td>Live detection off by default</td><td>Each payment would trigger a paid call</td><td>Tested; review after a local detector exists</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>20</td><td>Settings that cannot be read mean "stop"</td><td>Safety over availability</td><td>Unit tests for each failure</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>21</td><td>Failures must be visible</td><td>Hidden errors had produced false results</td><td>Ring API returns 503; injection fails if Kafka refuses</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>22</td><td>Dry runs make no paid calls</td><td>A rehearsal should be free</td><td>Run with a stand-in that counted calls</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>23</td><td>Unit tests may not use the network</td><td>Some had called OpenAI and Redis</td><td>Any connection now raises an error</td><td><span class="badge b-acc">Keep</span></td></tr>
+<tr><td>24</td><td>Tenant management for administrators only</td><td>Any user could deactivate any bank</td><td>Every endpoint tested with an ordinary token</td><td><span class="badge b-acc">Keep</span></td></tr>
+</table>
+<h2>13.2 Considered and set aside</h2>
+<table>
+<tr><th>Idea</th><th>Reason to wait</th></tr>
+<tr><td>A foundation model for payments</td><td>Published work used billions of events. The project should test such models, not build one</td></tr>
+<tr><td>Federated learning between banks</td><td>Needs several live customers</td></tr>
+<tr><td>Reinforcement learning for adaptive attacks</td><td>Simple search is the baseline it must beat first</td></tr>
+<tr><td>Graph neural networks</td><td>Graph features with boosting are simpler and easier to explain</td></tr>
+<tr><td>Automatic blocking or rule changes</td><td>Too much risk for a testing product. A person decides</td></tr>
+</table>
+<h2>13.3 Decisions still open</h2>
+<table>
+<tr><th>Question</th><th>Recommendation</th></tr>
+<tr><td>Should the 90 % rule use the lower confidence bound?</td><td>Yes. It needs 29 tests without a miss, or 46 with one</td></tr>
+<tr><td>Should the revised score replace the present one?</td><td>Yes, as version 2, shown beside version 1 for one release. Past scores are never rewritten</td></tr>
+<tr><td>Should adaptive attacks be allowed?</td><td>Only on authorised, non-production targets, after a safety review</td></tr>
+</table>
+<div class="box"><h4>On delegated decisions</h4><p>Decisions 19 to 24 were proposed and implemented by the AI agent and accepted by the owner. They restrict what the system may do, which makes them easy to accept. Decisions that
+change what the product <i>claims</i>, such as the three above, were left to the owner.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>13 · Decision register (II)</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s14">
+<div class="eyebrow">14 · Evaluation</div>
+<h1>Strong evidence for the plumbing, <em>none for detection</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>14.1 Automated checks</h2>
+<div class="stats"><div class="stat"><div class="v">541</div><div class="l">Unit tests passed</div></div><div class="stat"><div class="v">91<small> %</small></div><div class="l">Unit coverage</div></div>
+<div class="stat"><div class="v">12</div><div class="l">Integration tests passed</div></div><div class="stat"><div class="v">5<small>/5</small></div><div class="l">CI jobs passing</div></div></div>
+<p class="cap">One unit test and three integration tests are skipped. The local integration run predates the last three commits; CI repeated its event-flow part afterwards.</p>
+<div class="bar"><span class="lab">Unit coverage before the last step</span><div class="track"><div class="fill" style="width:56%;background:#F07020">56 %</div></div></div>
+<div class="bar"><span class="lab">Required by CI</span><div class="track"><div class="fill" style="width:80%;background:#336699">80 %</div></div></div>
+<div class="bar"><span class="lab">Unit coverage on 29 December</span><div class="track"><div class="fill" style="width:91%;background:#27B97C">91 %</div></div></div>
+<h2>14.2 What was run on real services</h2>
+<table>
+<tr><th>Claim</th><th>Evidence</th><th>Class</th></tr>
+<tr><td>Events of each type reach storage with none rejected</td><td>Integration test, Kafka to Neo4j</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>A ring of four accounts is detected and isolated by tenant</td><td>Integration test with real Graph Data Science</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>A high-risk ring reaches the browser feed</td><td>Integration test through Kafka, Redis and WebSocket</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>The attack cycle finishes, dry and live</td><td>Airflow containers with a stand-in for OpenAI</td><td><span class="badge b-acc">Run</span></td></tr>
+<tr><td>All workflows load in the Airflow image</td><td>CI job</td><td><span class="badge b-acc">Run</span></td></tr>
+</table>
+<h2>14.3 What has not been evaluated</h2>
+<table>
+<tr><th>Question</th><th>Why there is no answer</th></tr>
+<tr><td>What share of attacks does the internal detector catch?</td><td>The evaluation looks at other data (§8.3), and has not run with real embeddings</td></tr>
+<tr><td>What is its false alarm rate?</td><td>There is no legitimate traffic, real or simulated, to measure it on</td></tr>
+<tr><td>Are the generated scenarios varied and realistic?</td><td>Never generated with the real model during this review, and no measure of realism exists</td></tr>
+<tr><td>Does it work on a detector the project did not write?</td><td>No connector exists</td></tr>
+<tr><td>How does it perform under load?</td><td>Not measured</td></tr>
+</table>
+<h2>14.4 What the numbers support</h2>
+<div class="cols">
+<div class="box green"><h4>Supported</h4><p>The system moves tagged synthetic events safely from generation to storage. It finds a simple ring. Its controls stop it. Its main code paths are exercised by tests.</p></div>
+<div class="box red"><h4>Not supported</h4><p>Any statement on detection rates, on the meaning of a given score, or on benefit to a bank. A coverage of 91 % describes lines of code executed, not fraud detected.</p></div>
+</div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>14 · Evaluation</span><span class="pn"></span></div>
+</section>
+<section class="page tight" id="s15">
+<div class="eyebrow">15 · Findings</div>
+<h1>The screens worked; <em>the system did not</em></h1>
+<div class="c" style="zoom:1.16">
+
+<table>
+<tr><th>ID</th><th>Defect</th><th>Effect</th><th>State</th></tr>
+<tr><td>D1</td><td>Timestamps decoded as dates, integers required</td><td>Every event was rejected</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>D2, D3</td><td>Analysis was a placeholder; no service started the consumers</td><td>No event was processed</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>D4</td><td>No code created the score history table</td><td>No trend was stored</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>D5</td><td>A budget of 0 became 5 dollars</td><td>"Do not spend" was ignored</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>D6, D7</td><td>17 failing tests; checks that could not pass</td><td>CI gave no information</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td>D13, D18</td><td>Ring detection and its API always failed, silently</td><td>Sample rings shown as results</td><td><span class="badge b-acc">Fixed</span></td></tr>
+<tr><td><b>D8</b></td><td><b>Attack results never reach the score</b></td><td>The score is not a measurement</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D9</td><td>The evaluation tests invented accounts</td><td>Attacks are not evaluated</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D10</td><td>The attack type leaks into the detector's input</td><td>Results would be too good</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D11, D17</td><td>Channel and receiving account are lost on injection</td><td>Unrealistic attacks; no chains</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D12</td><td>A real ring scores at most 0.80; alerts start at 0.85</td><td>Real rings never raise an alert</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D14</td><td>Retraining decisions use random numbers</td><td>Its alerts mean nothing</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D15</td><td>An untested tenant scores 48.5</td><td>Ignorance looks like a result</td><td><span class="badge b-rej">Open</span></td></tr>
+<tr><td>D16</td><td>Attack run and drift detection ignore the tenant</td><td>Results could mix</td><td><span class="badge b-rej">Open</span></td></tr>
+</table>
+<p class="cap">Table 6. Nine of the 18 are fixed. The nine open ones are scheduled for the next sprint (eight) and for the work on realistic money flows (D17).</p>
+<h2>15.1 Why the tests did not notice</h2>
+<p>The project already had unit tests, and many passed. They shared three weaknesses:</p>
+<ul>
+<li><b>Substitutes agreed with the code, not with the world.</b> Tests gave consumers integer timestamps because the code expected them. The real library returns dates.</li>
+<li><b>Errors were caught and replaced by something plausible</b>, such as sample rings, random metrics or a default rate. A test that checks for "an answer" passes.</li>
+<li><b>Nobody asked who calls this.</b> The function that records results existed and was never used.</li>
+</ul>
+<h2>15.2 Five more, found by writing tests</h2>
+<p>Raising coverage from 56 % to 91 % exposed five further errors: a weekly report that failed for every tenant with results; drift that ignored the most extreme values; tenant setup that always reported a failure;
+a spending month that began in local time; and a trend arrow pointing the wrong way. Each was a line no test had executed. Coverage does not prove correctness, but the absence of it
+was a good predictor of errors here.</p>
+<div class="box gold"><h4>The general lesson</h4><p>A system that measures other systems needs a test in which the correct answer is known. The planned acceptance test is of that kind: with a detector that misses everything, the score must
+fall, and with one that catches everything, it must rise. Had it existed in May, it would have found D8, D9 and D15 on the first day.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>15 · Findings</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s16">
+<div class="eyebrow">16 · Critical review</div>
+<h1>Threats to validity, <em>stated plainly</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>16.1 Construct validity: is it measuring immunity?</h2>
+<p>The word "immunity" promises more than any test can give. At best, the system could measure recall on known patterns, in synthetic form, at one moment. Real offenders adapt, and the ten scenarios do not. Even with every defect
+fixed, a high score would mean "this detector recognises these attacks". The name should be read as a metaphor, and the interface should say so.</p>
+<p>There is also an effect described by Goodhart's law. Once a score becomes a target, a detector can be tuned to the scenarios. A sealed set of scenarios, never used for tuning, is the usual protection. None exists yet.</p>
+<h2>16.2 Internal validity: do results come from the cause we believe?</h2>
+<p>Today they do not, for the reasons in §8.3: other data, a leaked label, and an answer key that resembles the test. The synthetic share in the ring score is the same problem in another module. Any future positive
+result should be accompanied by a leak test: changing only the synthetic tag must not change the decision.</p>
+<h2>16.3 External validity: would it hold elsewhere?</h2>
+<p>Unknown. The generators have not been calibrated against real activity, so a bank may object that its fraud looks different, and the project has no figure with which to answer. A measurable reply is possible: train a classifier to
+separate synthetic legitimate activity from real activity inside the bank, and report how well it succeeds. Realism of <i>fraud</i> is harder, since confirmed cases are few and biased towards what was detected.</p>
+<h2>16.4 Risks if it were used today</h2>
+<table>
+<tr><th>Risk</th><th>Mechanism</th><th>Severity</th></tr>
+<tr><td>False confidence</td><td>A demo or default score is read as a measurement</td><td><span class="badge b-rej">High</span></td></tr>
+<tr><td>Access to another tenant's data</td><td>One shared account, default password on screen</td><td><span class="badge b-rej">High</span></td></tr>
+<tr><td>A wrong belief about the kill switch</td><td>The panel always says "enabled"</td><td><span class="badge b-rej">High</span></td></tr>
+<tr><td>Unexpected spending</td><td>With no dry-run setting, an active schedule makes paid calls every six hours</td><td><span class="badge b-pro">Medium</span></td></tr>
+<tr><td>Synthetic data taken for real</td><td>Reduced by tags and audit; still possible if a consumer ignores the tag</td><td><span class="badge b-pro">Medium</span></td></tr>
+</table>
+<h2>16.5 What the project does well</h2>
+<ul>
+<li>Safety rules are written down, and code checks three of them on every change.</li>
+<li>Decisions carry reasons, which made it possible to review them, including the wrong ones.</li>
+<li>The defect list is public, specific and unflattering.</li>
+</ul>
+<div class="box red"><h4>Falsification criteria</h4><p>The central hypothesis should be abandoned if, after the loop is closed, (a) two detectors of clearly different quality receive overlapping results on 29 or more tests per type, or
+(b) in a pilot, the order given by synthetic tests disagrees with the order given by confirmed fraud.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>16 · Critical review</span><span class="pn"></span></div>
+</section>
+<section class="page " id="s17">
+<div class="eyebrow">17 · Conclusion</div>
+<h1>The laboratory exists. <em>The measurement does not, yet.</em></h1>
+<div class="c" style="zoom:1.16">
+
+<h2>17.1 Answers to the research questions</h2>
+<table>
+<tr><th>RQ</th><th>Answer</th><th>Basis and qualification</th></tr>
+<tr><td>RQ1</td><td>Yes, in the laboratory</td><td>Tags are added by code and verified in published events; the switch and dry runs fail safe; every scenario is audited. Not tested inside a bank's environment</td></tr>
+<tr><td>RQ2</td><td>No</td><td>Attacks are delivered, but the evaluation examines other data and its result is discarded (D8, D9). The detector's input also leaks the label (D10)</td></tr>
+<tr><td>RQ3</td><td>No, on both counts</td><td>It ranks a detector that flags everything (70) above one that catches 89 % without false alarms (60), and gives 48.5 when it knows nothing</td></tr>
+<tr><td>RQ4</td><td>Engineering value; product value unproven</td><td>541 tests and runs on real services support the pipeline. Nothing supports a claim on detection or on benefit to a customer</td></tr>
+</table>
+<h2>17.2 The actual value of the project today</h2>
+<p><b>As a product, it should not be sold or used for decisions.</b> Its main number is not a measurement, and the access model does not support customers.</p>
+<p><b>As an engineering base, it has real value.</b> The costly parts work and are tested: event schemas, tagged injection, audit, graph analysis, tenant storage and a clear interface. The missing part, joining each decision to the attack
+that caused it, is small by comparison.</p>
+<p><b>As an idea, it is worth testing.</b> Many products claim to detect fraud, and few offer independent proof that detection works. Model risk guidance describes the need. Whether synthetic attacks can meet it is an open and
+valuable question, which this system is close to being able to ask.</p>
+<h2>17.3 Recommended next steps, by value of the evidence</h2>
+<ol>
+<li><b>Stop saying what is not known.</b> Show "Not tested" instead of 48.5, label the demo score, and remove the constant status panel and the visible password. This is the cheapest step and removes the most harmful errors.</li>
+<li><b>Close the loop.</b> Join decisions to injected events, remove the leaks, and pass the test with a blind detector and a perfect one (D8 to D12, D15, D16).</li>
+<li><b>Report uncertainty.</b> Show counts and intervals beside every recall, and apply the 90 % rule to the lower bound.</li>
+<li><b>Test a detector built by someone else</b>, with files exchanged by hand. One such result would be worth more than any further feature.</li>
+<li><b>Then widen the attacks:</b> authorised scams, complete laundering chains and harmless look-alikes.</li>
+</ol>
+<div class="box gold"><p style="font-family:var(--fd);font-size:10.5pt;color:var(--primary)">The project set out to show banks the difference between feeling protected and being protected. Its own dashboard became an example of that difference.
+Having found it, and written it down, is the best evidence so far that the method can work.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>17 · Conclusion</span><span class="pn"></span></div>
+</section>
+<section class="page " id="sref">
+<div class="eyebrow">References</div>
+<h1>Sources</h1>
+<div class="c" style="zoom:1.16">
+
+<div class="cols small"><div>
+<p>Altman, E., et al. (2023). Realistic Synthetic Financial Transactions for Anti-Money Laundering Models (AMLworld). NeurIPS 2023; arXiv:2306.16424.</p>
+<p>Barse, E. L., Kvarnström, H., &amp; Jonsson, E. (2003). Synthesizing Test Data for Fraud Detection Systems. ACSAC 2003.</p>
+<p>Blondel, V. D., Guillaume, J.-L., Lambiotte, R., &amp; Lefebvre, E. (2008). Fast unfolding of communities in large networks. J. Stat. Mech., P10008.</p>
+<p>Brown, L. D., Cai, T. T., &amp; DasGupta, A. (2001). Interval Estimation for a Binomial Proportion. Statistical Science, 16(2), 101–133.</p>
+<p>Federal Reserve, OCC &amp; FDIC (2026). SR 26-2: Revised Guidance on Model Risk Management. 17 April 2026.</p>
+<p>FRAUD-RLA (2025). A reinforcement learning attack on credit card fraud detection. arXiv:2502.02290.</p>
+<p>Hevner, A. R., March, S. T., Park, J., &amp; Ram, S. (2004). Design Science in Information Systems Research. MIS Quarterly, 28(1), 75–105.</p>
+<p>KPMG (2024). Adversarial testing: simulating fraud. kpmg.com.</p>
+<p>Lopez-Rojas, E. A., Elmir, A., &amp; Axelsson, S. (2016). PaySim: A financial mobile money simulator for fraud detection. EMSS 2016.</p>
+<p>Mastercard (2019). Mastercard Launches Threat Scan to Assess Bank Fraud Exposure. Press release.</p>
+</div><div>
+<p>MITRE Center for Threat-Informed Defense (2026). Fight Fraud Framework (F3). ctid.mitre.org.</p>
+<p>OECD &amp; JRC (2008). Handbook on Constructing Composite Indicators: Methodology and User Guide. OECD Publishing.</p>
+<p>Perez, E., Huang, S., Song, F., et al. (2022). Red Teaming Language Models with Language Models. EMNLP 2022, 3419–3448; arXiv:2202.03286.</p>
+<p>Samvelyan, M., et al. (2024). Rainbow Teaming: Open-Ended Generation of Diverse Adversarial Prompts. arXiv:2402.16822.</p>
+<p>Traag, V. A., Waltman, L., &amp; van Eck, N. J. (2019). From Louvain to Leiden: guaranteeing well-connected communities. Scientific Reports, 9, 5233.</p>
+<p>Wilson, E. B. (1927). Probable Inference, the Law of Succession, and Statistical Inference. JASA, 22(158), 209–212.</p>
+<h3>Statistics on losses</h3>
+<p>UK Finance (2026). Fraud Report 2026, as reported by FinTech Futures and Financier Worldwide.</p>
+<p>Federal Trade Commission (2026). Reported fraud losses for 2025, as reported by The Spokesman-Review and AOL.</p>
+<p>CONDUSEF (2026). Buró de Entidades Financieras, as reported by Expansión, 9 October 2026.</p>
+</div></div>
+<div class="box"><h4>Project records</h4>
+<p>Code and tests: <span class="mono">github.com/OctavioPB/Fraud_Immunity_Lab</span>, commit <span class="mono">5f985ac</span>. Plan and defect list: <span class="mono">PLAN.md</span>. Research notes and reading of sources:
+<span class="mono">docs/RESEARCH.md</span>. Calculations in Tables 2 to 5: made for this review from the published formulas and the project's code.</p></div>
+<div class="box"><h4>How the sources were read</h4>
+<p>The regulatory letter, the MITRE announcement and the KPMG page were read directly, and FRAUD-RLA in part. The other papers were consulted through abstracts and search results, or are cited as standard references for a known method.
+Loss statistics come from press coverage. Readers who depend on a figure should check the original.</p></div>
+<div class="box"><h4>About the images</h4>
+<p>All screenshots were taken from the running application on 29 December 2026, in a temporary installation. They show demo data or an empty installation. None shows a real customer, account or transaction.</p></div>
+
+</div>
+<div class="foot"><b>O<i>PB</i></b><span>References</span><span class="pn"></span></div>
+</section>
+<script>
+(function () {
+  var pages = Array.prototype.slice.call(document.querySelectorAll("section.page"));
+  pages.forEach(function (p, i) { var n = p.querySelector(".pn"); if (n) n.textContent = String(i + 1); });
+  document.querySelectorAll(".tp").forEach(function (t) {
+    var target = document.getElementById(t.getAttribute("data-ref"));
+    t.textContent = target ? String(pages.indexOf(target) + 1) : "";
+  });
+})();
+</script>
+</body>
+</html>
