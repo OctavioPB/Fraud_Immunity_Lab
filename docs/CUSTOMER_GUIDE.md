@@ -1,6 +1,6 @@
 # Fraud Immunity Lab — Customer Guide
 
-> **Prototype.** This guide describes the product as intended. Today, the lab tests its own built-in detector rather than yours, and it does not measure false alarms yet. All screenshots show demo data.
+> **Prototype.** This guide describes the product as intended. Today, the lab tests its own built-in detector rather than yours, and it measures false alarms on simulated payments, not real ones. All screenshots show demo data.
 
 ## What is the Immunity Score?
 

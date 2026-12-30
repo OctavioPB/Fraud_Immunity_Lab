@@ -103,19 +103,30 @@ def _injected(count: int) -> list[dict]:
 
 
 class TestRunScenarioDetectionEval:
-    def _run(self, answers: list, **kwargs: str) -> tuple[dict, mock.MagicMock]:
-        """`answers`: True or False for flagged or not, or an exception."""
+    def _run(
+        self, answers: list, normal: bool | Exception = False, **kwargs: str
+    ) -> tuple[dict, mock.MagicMock]:
+        """
+        `answers`: True or False for flagged or not, or an exception, for each attack.
+        `normal`: the same answer for every ordinary payment.
+        """
+        answers = [*answers, *[normal] * 3 * len(answers)]
         effects = [a if isinstance(a, Exception) else {"flagged": a} for a in answers]
         target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
-        with mock.patch(target, side_effect=effects) as pipeline:
+        with (
+            mock.patch(target, side_effect=effects) as pipeline,
+            mock.patch("openai.OpenAI"),
+        ):
             result = run_scenario_detection_eval(
-                "sid", "phishing", _injected(len(answers)), **kwargs
+                "sid", "phishing", _injected(len(answers) // 4), **kwargs
             )
         return result, pipeline
 
     def test_each_transaction_gets_a_decision(self) -> None:
         result, _ = self._run([True, False, RuntimeError("Pinecone down")])
-        assert [(o["transaction_id"], o["decision"]) for o in result["outcomes"]] == [
+        assert [
+            (o["transaction_id"], o["decision"]) for o in result["outcomes"][:3]
+        ] == [
             ("tx-0", "caught"),
             ("tx-1", "missed"),
             ("tx-2", "no_answer"),
@@ -139,6 +150,28 @@ class TestRunScenarioDetectionEval:
         assert result["eval_status"] == "no_answer"
         assert result["hard_rule_6_passed"] is False
 
+    def test_history_cannot_be_embedded(self) -> None:
+        """Without a profile the test would be unfair, so there is no answer."""
+        target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
+        with (
+            mock.patch(target) as pipeline,
+            mock.patch("openai.OpenAI", side_effect=OSError("no OpenAI")),
+        ):
+            result = run_scenario_detection_eval("sid", "phishing", _injected(2))
+        pipeline.assert_not_called()
+        assert result["eval_status"] == "no_answer"
+        assert (result["no_answer"], result["normal_no_answer"]) == (2, 6)
+
+    @pytest.mark.parametrize(
+        ("normal", "counts"),
+        [(True, (6, 0, 0)), (False, (0, 6, 0)), (OSError(), (0, 0, 6))],
+    )
+    def test_false_alarms(self, normal: bool | Exception, counts: tuple) -> None:
+        result, _ = self._run([True, True], normal=normal)
+        keys = ("false_alarms", "normal_passed", "normal_no_answer")
+        assert tuple(result[k] for k in keys) == counts
+        assert result["recall"] == 1.0  # not affected
+
     def test_no_transactions(self) -> None:
         result, _ = self._run([])
         assert result["eval_status"] == "no_transactions"
@@ -146,7 +179,7 @@ class TestRunScenarioDetectionEval:
 
     def test_detector_gets_the_injected_event_and_tenant(self) -> None:
         _, pipeline = self._run([True], tenant_id="acme", account_segment="high_value")
-        call = pipeline.call_args
+        call = pipeline.call_args_list[0]
         event, account_token = call.args
         assert (event["transaction_id"], account_token) == ("tx-0", "t0")
         assert call.kwargs["tenant_id"] == "acme"

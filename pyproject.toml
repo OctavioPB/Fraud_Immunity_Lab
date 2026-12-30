@@ -49,6 +49,7 @@ ignore = [
 # synthetic data, or pick a scenario. Tokens and tickets must use `secrets`.
 "api/routers/admin.py" = ["S311"]
 "ingestion/producers/synthetic_producer.py" = ["S311"]
+"ml/anomaly/normal_behavior.py" = ["S311"]
 "red_team/dags/attack_orchestrator.py" = ["S311"]
 "red_team/dags/model_retraining_trigger.py" = ["S311"]
 "red_team/dags/onboarding_dag.py" = ["S311"]

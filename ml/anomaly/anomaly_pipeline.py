@@ -233,6 +233,7 @@ def detect_drift(
     embed_result: dict[str, Any],
     account_segment: str | None = None,
     tenant_id: str = "default",
+    profile_vector: list[float] | None = None,
 ) -> dict[str, Any]:
     """
     Celery task: run drift detection on a pre-computed transaction embedding.
@@ -241,6 +242,7 @@ def detect_drift(
         embed_result: Output of `embed_transaction` task.
         account_segment: Account segment string for threshold selection.
         tenant_id: Whose profiles to compare with.
+        profile_vector: The account's profile, if it is not a stored one.
 
     Returns:
         Serialized DriftResult dict.
@@ -259,6 +261,7 @@ def detect_drift(
             transaction_embedding=embedding,
             account_segment=account_segment,
             tenant_id=tenant_id,
+            profile_vector=profile_vector,
         )
         return detector.to_detection_event(result)
     except Exception as exc:
@@ -315,6 +318,7 @@ def run_detection_pipeline(
     *,
     account_segment: str | None = None,
     tenant_id: str = "default",
+    profile_vector: list[float] | None = None,
     async_mode: bool = True,
 ) -> "AsyncResult | dict[str, Any]":
     """
@@ -329,6 +333,7 @@ def run_detection_pipeline(
         account_token: Pre-tokenized account identifier.
         account_segment: Account segment for threshold selection.
         tenant_id: Whose profiles to compare with.
+        profile_vector: The account's profile, if it is not a stored one.
         async_mode: If True, dispatch as async Celery chain. If False, run
             synchronously.
 
@@ -341,7 +346,7 @@ def run_detection_pipeline(
 
             pipeline = chain(
                 embed_transaction.s(transaction_event, account_token),
-                detect_drift.s(account_segment, tenant_id),
+                detect_drift.s(account_segment, tenant_id, profile_vector),
                 publish_detection_result.s(),
             )
             return pipeline.apply_async()
@@ -355,7 +360,9 @@ def run_detection_pipeline(
 
     # Synchronous fallback (used in tests and dry-run scenarios)
     embed_result = embed_transaction(transaction_event, account_token)
-    detection_event = detect_drift(embed_result, account_segment, tenant_id)
+    detection_event = detect_drift(
+        embed_result, account_segment, tenant_id, profile_vector
+    )
     publish_detection_result(detection_event)
     return detection_event
 
@@ -369,10 +376,13 @@ def run_scenario_detection_eval(
     account_segment: str | None = None,
 ) -> dict[str, Any]:
     """
-    Run the detector on the transactions a red-team scenario injected.
+    Run the detector on the transactions a red-team scenario injected, and on ordinary
+    payments of the same accounts.
 
-    Each one is caught, missed, or has no answer because the detector failed.
-    No answer counts as missed in the recall (Hard Rule #6: at least 90%).
+    The attacked accounts are made up, so each one gets a made-up normal history to
+    compare with. An injected transaction is caught or missed; an ordinary payment
+    passes or raises a false alarm. Either has no answer if the detector failed. For an
+    attack, no answer counts as missed in the recall (Hard Rule #6: at least 90%).
 
     Args:
         scenario_id: The scenario's UUID.
@@ -383,20 +393,44 @@ def run_scenario_detection_eval(
 
     Returns:
         {scenario_id, tenant_id, attack_type, detector, eval_status, caught, missed,
-         no_answer, recall, hard_rule_6_passed, outcomes}
+         no_answer, recall, false_alarms, normal_passed, normal_no_answer,
+         hard_rule_6_passed, outcomes}
     """
-    outcomes: list[dict[str, Any]] = []
-    for event in transactions:
-        started = time.monotonic()
+    from ml.anomaly.normal_behavior import simulate_account
+    from ml.embeddings.profile_builder import ProfileBuilder
+
+    builder = ProfileBuilder()
+    profiles: dict[str, list[float] | None] = {}
+    normal_payments: list[dict[str, Any]] = []
+    for account_token in dict.fromkeys(t["account_id"] for t in transactions):
+        history, new_payments = simulate_account(account_token)
+        normal_payments += new_payments
+        try:
+            profiles[account_token] = builder.profile_vector(account_token, history)
+        except Exception as exc:
+            log.error(
+                "scenario_eval_profile_failed",
+                scenario_id=scenario_id,
+                account_token=account_token,
+                error=str(exc),
+            )
+            profiles[account_token] = None
+
+    def is_flagged(event: dict[str, Any]) -> bool | None:
+        """None means no answer."""
+        profile = profiles[event["account_id"]]
+        if profile is None:
+            return None  # without a profile, only half the detector would be tested
         try:
             result = run_detection_pipeline(
                 event,
                 event["account_id"],
                 account_segment=account_segment,
                 tenant_id=tenant_id,
+                profile_vector=profile,
                 async_mode=False,
             )
-            decision = "caught" if result["flagged"] else "missed"
+            return bool(result["flagged"])
         except Exception as exc:
             log.error(
                 "scenario_eval_detection_failed",
@@ -404,23 +438,44 @@ def run_scenario_detection_eval(
                 transaction_id=event["transaction_id"],
                 error=str(exc),
             )
-            decision = "no_answer"
-        outcomes.append(
-            {
-                "transaction_id": event["transaction_id"],
-                "decision": decision,
-                "latency_ms": round((time.monotonic() - started) * 1000),
-            }
+            return None
+
+    outcomes: list[dict[str, Any]] = []
+    for events, is_attack, decisions in (
+        (transactions, True, {True: "caught", False: "missed"}),
+        (normal_payments, False, {True: "false_alarm", False: "passed"}),
+    ):
+        for event in events:
+            started = time.monotonic()
+            flagged = is_flagged(event)
+            outcomes.append(
+                {
+                    "transaction_id": event["transaction_id"],
+                    "is_attack": is_attack,
+                    "decision": (
+                        "no_answer" if flagged is None else decisions[flagged]
+                    ),
+                    "latency_ms": round((time.monotonic() - started) * 1000),
+                }
+            )
+
+    def count(is_attack: bool, decision: str) -> int:
+        return sum(
+            o["is_attack"] is is_attack and o["decision"] == decision for o in outcomes
         )
 
     counts = {
-        decision: sum(o["decision"] == decision for o in outcomes)
-        for decision in ("caught", "missed", "no_answer")
+        "caught": count(True, "caught"),
+        "missed": count(True, "missed"),
+        "no_answer": count(True, "no_answer"),
+        "false_alarms": count(False, "false_alarm"),
+        "normal_passed": count(False, "passed"),
+        "normal_no_answer": count(False, "no_answer"),
     }
-    recall = counts["caught"] / len(outcomes) if outcomes else 0.0
-    if not outcomes:
+    recall = counts["caught"] / len(transactions) if transactions else 0.0
+    if not transactions:
         eval_status = "no_transactions"
-    elif counts["no_answer"] == len(outcomes):
+    elif counts["no_answer"] == len(transactions):
         eval_status = "no_answer"
     else:
         eval_status = "complete"

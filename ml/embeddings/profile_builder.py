@@ -201,6 +201,13 @@ class ProfileBuilder:
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
+    def profile_vector(
+        self, account_token: str, transactions: list[dict[str, Any]]
+    ) -> list[float]:
+        """Return the profile of a tokenized account without storing it."""
+        stats = self.compute_behavioral_stats(transactions)
+        return self._embed(self._tokenizer.build_embedding_text(account_token, stats))
+
     def build_profile(
         self,
         account_id: str,

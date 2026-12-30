@@ -173,7 +173,7 @@ class ScoreCalculator:
         """
         Fetch false positive rate from Redis.
 
-        Key: `fp_rate:{tenant_id}` — written by detection consumer aggregator.
+        Key: `fp_rate:{tenant_id}` — written by record_scenario_run().
         Returns (false_positive_rate, total_legitimate_evaluated).
         """
         try:
@@ -540,9 +540,12 @@ class ScoreCalculator:
         recall: float,
         scenario_count: int,
         last_run_ms: int,
+        false_alarm_rate: float | None,
+        normal_count: int,
     ) -> None:
         """
-        Store the 30-day results of one attack type, so the next score uses them.
+        Store the 30-day results of one attack type and the tenant's false alarm rate
+        (None if not measured), so the next score uses them.
         Called by scenario_results.record_results(). Raises if Redis is unavailable.
 
         Writes:
@@ -550,6 +553,7 @@ class ScoreCalculator:
           - last_scenario_run:{tenant_id}:{attack_type}
           - scenarios_tested_30d:{tenant_id} (Redis Set with 30-day expiry)
           - scenario_count_30d:{tenant_id}:{attack_type}
+          - fp_rate:{tenant_id} and fp_total_evaluated:{tenant_id}
         """
         window_s = _SCENARIO_WINDOW_DAYS * 86_400
         suffix = f"{tenant_id}:{attack_type}"
@@ -560,6 +564,9 @@ class ScoreCalculator:
         pipe.setex(f"scenario_count_30d:{suffix}", window_s, str(scenario_count))
         pipe.sadd(f"scenarios_tested_30d:{tenant_id}", attack_type)
         pipe.expire(f"scenarios_tested_30d:{tenant_id}", window_s)
+        if false_alarm_rate is not None:
+            pipe.setex(f"fp_rate:{tenant_id}", window_s, str(false_alarm_rate))
+            pipe.setex(f"fp_total_evaluated:{tenant_id}", window_s, str(normal_count))
         pipe.execute()
 
         # Invalidate cached score so next request reflects new data

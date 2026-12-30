@@ -67,7 +67,7 @@ def evaluate():
 @pytest.fixture
 def results():
     """PostgreSQL, with fixed 30-day totals, and Redis."""
-    postgres, redis = fake_postgres([(3, 4, 2)]), FakeRedis()
+    postgres, redis = fake_postgres([(3, 4, 2, 1, 4)]), FakeRedis()
     with (
         mock.patch("psycopg2.connect", return_value=postgres),
         mock.patch("redis.from_url", return_value=redis),
@@ -113,7 +113,8 @@ class TestAttackOrchestrator:
 
         # The detector was tested on the injected transactions, without their label
         sent = [deserialize(v, _TX) for t, v in kafka.sent if t == "transactions"]
-        tested = [call.args[0] for call in evaluate.call_args_list]
+        calls = [call.args[0] for call in evaluate.call_args_list]
+        tested, normal = calls[: len(sent)], calls[len(sent) :]
         for field in ("transaction_id", "amount", "channel", "merchant_id"):
             assert [t[field] for t in tested] == [s[field] for s in sent]
         for event in sent:
@@ -122,12 +123,20 @@ class TestAttackOrchestrator:
         assert "phishing" not in str(evaluate.call_args_list)
         assert tested[0]["metadata"] == {"synthetic": "true", "origin": "red_team"}
 
+        # The same accounts also made ordinary payments, which are not published
+        assert {n["account_id"] for n in normal} == {t["account_id"] for t in tested}
+        assert not {n["transaction_id"] for n in normal} & {
+            s["transaction_id"] for s in sent
+        }
+
         assert run.results["record_results"] == {
             "score_updated": True,
             "recall_30d": 0.75,
             "transactions_30d": 4,
             "runs_30d": 2,
+            "false_alarm_rate_30d": 0.25,
         }
+        assert results.redis.data["fp_rate:default"] == "0.25"
         assert results.redis.data["detection_recall:default:phishing"] == "0.75"
         assert results.redis.data["scenario_count_30d:default:phishing"] == "2"
 

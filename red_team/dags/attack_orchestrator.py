@@ -377,7 +377,8 @@ def attack_orchestrator() -> None:
         scenario_id: str, injection_summary: dict[str, Any], **context: Any
     ) -> dict[str, Any]:
         """
-        Run the detector on the transactions that were injected.
+        Run the detector on the transactions that were injected, and on ordinary
+        payments of the same accounts to measure false alarms.
 
         Hard Rule #6: a scenario type is only considered safe to deploy when the
         detection layer demonstrates ≥ 90% recall in staging.
@@ -386,7 +387,7 @@ def attack_orchestrator() -> None:
 
         log = structlog.get_logger(__name__)
 
-        # Each evaluated transaction costs a paid embedding call
+        # Each payment and each account's history costs a paid embedding call
         if injection_summary["dry_run"] or is_dry_run():
             log.info("detection_eval_skipped_dry_run", scenario_id=scenario_id)
             return {"scenario_id": scenario_id, "eval_status": "skipped_dry_run"}

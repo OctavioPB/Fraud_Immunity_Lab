@@ -262,6 +262,7 @@ class DriftDetector:
         account_token: str,
         top_k: int,
         namespace: str = "",
+        profile_vector: list[float] | None = None,
     ) -> tuple[float | None, list[NeighborMatch]]:
         """
         Compute personal drift score using a Redis-cached profile vector, and
@@ -273,7 +274,8 @@ class DriftDetector:
         Returns:
             (personal_score, neighbors) — personal_score is None if no profile found.
         """
-        profile_vector = self._fetch_clean_profile_vector(account_token, namespace)
+        if profile_vector is None:
+            profile_vector = self._fetch_clean_profile_vector(account_token, namespace)
         personal_score: float | None = None
         if profile_vector is not None:
             personal_score = self.cosine_similarity(embedding, profile_vector)
@@ -343,6 +345,7 @@ class DriftDetector:
         *,
         account_segment: str | None = None,
         tenant_id: str = "default",
+        profile_vector: list[float] | None = None,
     ) -> DriftResult:
         """
         Run drift detection for a single transaction embedding.
@@ -354,6 +357,8 @@ class DriftDetector:
             transaction_embedding: OpenAI embedding of the transaction text.
             account_segment: Account segment string for threshold selection.
             tenant_id: Tenant namespace for Pinecone isolation and Redis cache.
+            profile_vector: The account's profile, if it is not a stored one. Used to
+                test the detector with made-up accounts.
 
         Returns:
             DriftResult with score, flagged status, drift type, and neighbors.
@@ -364,7 +369,11 @@ class DriftDetector:
 
         try:
             personal_score, clean_neighbors = self._query_clean_index(
-                transaction_embedding, account_token, self._top_k, namespace
+                transaction_embedding,
+                account_token,
+                self._top_k,
+                namespace,
+                profile_vector,
             )
             max_suspicious_score, suspicious_neighbors = self._query_suspicious_index(
                 transaction_embedding, self._top_k, namespace

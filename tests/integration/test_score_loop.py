@@ -7,6 +7,7 @@ the AI agent's answer and the detector's decision are replaced.
     FIL_INTEGRATION=1 pytest tests/integration/test_score_loop.py -m integration
 """
 
+import itertools
 import json
 import os
 import unittest.mock as mock
@@ -51,9 +52,20 @@ def tenant() -> str:
     return f"it-{uuid.uuid4().hex[:8]}"
 
 
-def _attack(airflow: FakeAirflow, tenant: str, *answers: bool | Exception) -> DagRun:
-    """Run one attack. The detector gives `answers`, one per transaction."""
-    effects = [a if isinstance(a, Exception) else {"flagged": a} for a in answers]
+def _attack(
+    airflow: FakeAirflow,
+    tenant: str,
+    *answers: bool | Exception,
+    false_alarms: bool = False,
+) -> DagRun:
+    """
+    Run one attack. The detector gives `answers`, one per injected transaction, then
+    flags every ordinary payment or none.
+    """
+    effects = itertools.chain(
+        (a if isinstance(a, Exception) else {"flagged": a} for a in answers),
+        itertools.repeat({"flagged": false_alarms}),
+    )
     _, dag = airflow.load("attack_orchestrator")
     target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
     with mock.patch(target, side_effect=effects):
@@ -111,7 +123,8 @@ def test_outcomes_are_stored_once(airflow: FakeAirflow, tenant: str) -> None:
     run = _attack(airflow, tenant, True, False, OSError("timeout"))
     sent = run.results["inject_to_kafka"]["transactions"]
     stored = _query(
-        "SELECT transaction_id, decision FROM scenario_outcomes WHERE tenant_id = %s",
+        "SELECT transaction_id, decision FROM scenario_outcomes "
+        "WHERE tenant_id = %s AND is_attack",
         tenant,
     )
     decisions = ["caught", "missed", "no_answer"]
@@ -127,6 +140,24 @@ def test_outcomes_are_stored_once(airflow: FakeAirflow, tenant: str) -> None:
         dag_run_id="retry",
     )
     assert again == first
+
+
+def test_false_alarms_lower_the_score(airflow: FakeAirflow, tenant: str) -> None:
+    """A detector that flags everything must not look good."""
+    careful, flags_all = tenant, f"{tenant}-b"
+    _attack(airflow, careful, True, True, True)
+    run = _attack(airflow, flags_all, True, True, True, false_alarms=True)
+    assert run.results["record_results"]["false_alarm_rate_30d"] == 1.0
+
+    good, bad, untested = _score(careful), _score(flags_all), _score(f"{tenant}-c")
+    assert good["components"]["false_positive_health"] == 1.0
+    assert bad["components"]["false_positive_health"] == 0.0
+    assert bad["score"] < untested["score"] < good["score"]
+    print("scores:", good["score"], bad["score"], untested["score"])
+
+    # A careful run brings the rate down
+    _attack(airflow, flags_all, True, True, True)
+    assert 0 < _score(flags_all)["components"]["false_positive_health"] < 1
 
 
 def test_detector_outage_does_not_change_the_score(

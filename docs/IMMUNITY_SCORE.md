@@ -23,15 +23,20 @@ After each live attack run, the detector checks every injected transaction. Each
 - Recall is the share caught over the last 30 days, per tenant and attack type. No answer counts as missed.
 - An attack type counts toward Detection Coverage when its recall is at least 90%.
 - If the detector gives no answer at all, the run is stored but does not change the score.
+
+Each attacked account also gets a simulated customer: 40 past payments with a home currency, usual channels, amounts and hours. The detector compares the attack with that history. It then checks three new ordinary payments per account; flagging one is a **false alarm**.
+
+- The false positive rate is the share of ordinary payments flagged over the last 30 days, for the whole tenant.
+- The simulated history is never stored with real profiles, and the ordinary payments are never sent to Kafka.
 - Dry runs do not count.
 
 Every decision is stored in PostgreSQL (`scenario_runs` and `scenario_outcomes`).
 
 Current limits:
 
-- Attacked accounts have no normal history, so only the comparison with known fraud patterns is tested, not the behavior check (D9).
-- Known fraud patterns exist only for the `default` tenant. For other tenants, expect every attack to be missed (D16).
-- False alarms are not measured. The score assumes a 5% rate.
+- Simulated customers are more regular than real ones, so real false alarm rates may be higher. Measuring them needs real, reviewed payments.
+- Known fraud patterns exist only for the `default` tenant. For other tenants, only the behavior check can catch an attack (D16).
+- Until the first scored run, the score assumes a 5% false positive rate.
 - The first test of an attack type adds 1 point for diversity, even if the attack is missed.
 
 A score above **80** is intended to mean your systems detect most known attack types, and one below **60** is intended to signal gaps a real attacker could exploit today.

@@ -273,22 +273,49 @@ class TestRecordScenarioRun:
     def test_replaces_the_cached_score(self) -> None:
         redis = FakeRedis({"immunity_score:acme": "{}"})
         ScoreCalculator(redis_client=redis).record_scenario_run(
-            "acme", "phishing", recall=0.95, scenario_count=3, last_run_ms=123
+            "acme",
+            "phishing",
+            recall=0.95,
+            scenario_count=3,
+            last_run_ms=123,
+            false_alarm_rate=0.2,
+            normal_count=15,
         )
         assert redis.data == {
             "detection_recall:acme:phishing": "0.95",
             "last_scenario_run:acme:phishing": "123",
             "scenario_count_30d:acme:phishing": "3",
             "scenarios_tested_30d:acme": {"phishing"},
+            "fp_rate:acme": "0.2",
+            "fp_total_evaluated:acme": "15",
         }
         assert set(redis.ttl.values()) == {30 * 86_400}
+
+    def test_unmeasured_false_alarms_are_left_alone(self) -> None:
+        redis = FakeRedis()
+        ScoreCalculator(redis_client=redis).record_scenario_run(
+            "acme",
+            "phishing",
+            recall=1.0,
+            scenario_count=1,
+            last_run_ms=1,
+            false_alarm_rate=None,
+            normal_count=0,
+        )
+        assert not [key for key in redis.data if key.startswith("fp_")]
 
     def test_failure_is_raised_so_the_task_retries(self) -> None:
         redis = mock.Mock()
         redis.pipeline.side_effect = ConnectionError("no Redis")
         with pytest.raises(ConnectionError):
             ScoreCalculator(redis_client=redis).record_scenario_run(
-                "acme", "phishing", recall=1.0, scenario_count=1, last_run_ms=1
+                "acme",
+                "phishing",
+                recall=1.0,
+                scenario_count=1,
+                last_run_ms=1,
+                false_alarm_rate=None,
+                normal_count=0,
             )
 
 

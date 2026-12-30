@@ -481,10 +481,11 @@ ImmunityScore (0–100) =
 - [ ] Add a `detection_results` consumer that joins decisions to injected events, for detectors that answer later. Show "no answer" in the dashboard
 - [x] Call `record_scenario_run()` with 30-day results. PostgreSQL is the source of truth; Redis is only a cache
 - [x] **D9** Evaluate the events that were injected, with the attack type from the scenario file
-- [ ] **D9** Give attacked accounts a normal history first, so that drift can be measured. Measure false alarms at the same time: a detector that flags everything must not look good
+- [x] **D9** Give attacked accounts a simulated normal history, so that drift can be measured, and measure false alarms on simulated ordinary payments
+- [ ] Check with real embeddings that the drift detector lets ordinary payments pass. It compares the text of one payment with the text of a whole profile, so the 0.85 threshold may flag almost everything
 - [x] **D16** Pass `tenant_id` through the orchestrator, detection and results
 - [ ] **D16** Give every tenant the reference fraud profiles (only `default` has them), and pass the tenant to the graph queries
-- [ ] Measure false alarms on non-synthetic traffic only
+- [ ] Measure false alarms on real, reviewed traffic, and use that rate in place of the simulated one
 
 ### Honest tests
 - [ ] **D10** Remove attack types from any text or feature the detector sees. Keep reference profiles separate from test scenarios

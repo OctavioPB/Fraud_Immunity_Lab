@@ -70,7 +70,7 @@ Python · FastAPI · Next.js · Apache Kafka · Apache Airflow · Neo4j · Pinec
 ## Status and limits
 
 - Prototype that runs locally with synthetic data. It has not been tested against a bank's real detection system.
-- Attack results move the score, but they test only half of the built-in detector: attacked accounts have no normal history to compare with. False alarms are not measured yet. See the [plan](PLAN.md).
+- Attack results and false alarms move the score, but both come from simulated accounts, not real customers, and test the built-in detector. See [how results count](docs/IMMUNITY_SCORE.md#how-attack-results-count).
 - The score is meant to measure performance on simulated attacks. A high score is not a guarantee against real fraud.
 - For defensive use, on systems you are authorized to test.
 
