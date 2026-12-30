@@ -127,6 +127,7 @@ class BaseAgent(ABC):
         )
         self._total_cost_usd: float = 0.0
         self._call_count: int = 0
+        self._pii_detected = False
         self._rate_limiter = _RateLimiter(self._CALLS_PER_MINUTE)
         # DAGs pass is_dry_run(); otherwise the env var decides
         self._dry_run = resolve_dry_run(dry_run)
@@ -217,6 +218,7 @@ class BaseAgent(ABC):
         validation_passed: bool,
         pii_detected: bool,
     ) -> None:
+        self._pii_detected = pii_detected
         self._audit.append(
             make_audit_record(
                 scenario_id=scenario_id,
@@ -351,6 +353,11 @@ class BaseAgent(ABC):
     @property
     def dry_run(self) -> bool:
         return self._dry_run
+
+    @property
+    def pii_detected(self) -> bool:
+        """Whether PII was found in, and removed from, the latest LLM output."""
+        return self._pii_detected
 
     @property
     def total_cost_usd(self) -> float:

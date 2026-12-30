@@ -12,6 +12,7 @@ import pytest
 
 from red_team.dags.shared.kafka_injector import (
     _ATTACK_TYPE_TO_EVENTS,
+    InjectionError,
     InjectionResult,
     inject_scenario,
 )
@@ -160,3 +161,48 @@ class TestSyntheticTagPreservation:
         with mock.patch("confluent_kafka.Producer") as producer:
             AuditProducer(dry_run=False).append(record)
         producer.return_value.produce.assert_called_once()
+
+
+class _FakeKafka:
+    """Reports delivery on flush, as librdkafka does, rejecting some topics."""
+
+    def __init__(self, rejected: set[str]) -> None:
+        self._rejected = rejected
+        self._queue: list = []
+
+    def produce(self, topic: str, *, on_delivery, **_: object) -> None:  # noqa: ANN001
+        self._queue.append((topic, on_delivery))
+
+    def flush(self, timeout: float) -> int:
+        for topic, on_delivery in self._queue:
+            msg = mock.Mock(**{"topic.return_value": topic})
+            on_delivery("Unknown topic" if topic in self._rejected else None, msg)
+        self._queue.clear()
+        return 0
+
+
+class TestFailedDelivery:
+    """phishing sends 4 logins, 3 transactions and 1 device event."""
+
+    @pytest.mark.parametrize(
+        ("rejected", "delivered", "failed"),
+        [({"transactions", "logins", "devices"}, 0, 8), ({"logins"}, 4, 4)],
+    )
+    def test_raises(self, rejected: set[str], delivered: int, failed: int) -> None:
+        with pytest.raises(InjectionError) as exc_info:
+            self._inject(rejected)
+        assert exc_info.value.delivered == delivered
+        assert exc_info.value.failed == failed
+
+    def test_all_delivered(self) -> None:
+        assert self._inject(set()).total_events == 8
+
+    @staticmethod
+    def _inject(rejected: set[str]) -> InjectionResult:
+        module = "ingestion.producers.synthetic_producer"
+        with (
+            mock.patch(f"{module}.Producer", return_value=_FakeKafka(rejected)),
+            mock.patch(f"{module}.SchemaRegistry") as registry,
+        ):
+            registry.return_value.register.return_value = 1
+            return inject_scenario("sid", _scenario("phishing"), dry_run=False)

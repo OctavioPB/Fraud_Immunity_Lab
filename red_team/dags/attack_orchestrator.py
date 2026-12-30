@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from airflow.decorators import dag, task
-from airflow.exceptions import AirflowSkipException
+from airflow.exceptions import AirflowFailException, AirflowSkipException
 from airflow.utils.dates import days_ago
 
 from red_team.dags.shared.dag_utils import (
@@ -49,6 +49,37 @@ from red_team.dags.shared.dag_utils import (
 
 _SCENARIOS_DIR = Path(__file__).parent.parent / "scenarios"
 _SCHEDULE = os.getenv("ATTACK_ORCHESTRATOR_SCHEDULE", "0 */6 * * *")  # every 6h staging
+
+
+def _audit_injection(
+    validated_result: dict[str, Any],
+    *,
+    injected_at_ms: int,
+    dag_run_id: str,
+    dry_run: bool,
+) -> None:
+    """Append the audit record for events that were injected. (Hard Rule #7)"""
+    from red_team.agents.audit import AuditProducer, make_audit_record
+
+    scenario = json.loads(validated_result["scenario_json"])
+    audit = AuditProducer(dry_run=dry_run)
+    audit.append(
+        make_audit_record(
+            scenario_id=validated_result["scenario_id"],
+            attack_type=scenario["attack_type"],
+            agent_class="attack_orchestrator",
+            agent_version=scenario.get("agent_version", "1.0.0"),
+            # The attacker agent's own record has the cost
+            cost_usd=0.0,
+            validation_passed=True,
+            pii_detected=validated_result["pii_detected"],
+            injected_at_ms=injected_at_ms,
+            dag_run_id=dag_run_id,
+            dry_run=dry_run,
+        )
+    )
+    audit.flush()
+
 
 doc_md = """
 ## attack_orchestrator
@@ -154,8 +185,8 @@ def attack_orchestrator() -> None:
         """
         Load scenario YAML, select the matching attacker agent, call
         generate_scenario().
-        Returns {"scenario_id": str, "scenario_json": str, "dry_run": bool} — compact;
-        no event payloads.
+        Returns scenario_id, scenario_json, dry_run and pii_detected — compact; no
+        event payloads.
         """
         assert_red_team_enabled()
 
@@ -208,6 +239,7 @@ def attack_orchestrator() -> None:
             "scenario_id": generated.scenario_id,
             "scenario_json": generated.model_dump_json(),
             "dry_run": agent.dry_run,
+            "pii_detected": agent.pii_detected,
         }
 
     @task(task_id="validate_output")
@@ -243,6 +275,8 @@ def attack_orchestrator() -> None:
             "scenario_id": scenario_id,
             "scenario_json": json.dumps(sanitized),
             "dry_run": generation_result["dry_run"],
+            # The agent already removed what it found, so a clean result here is normal
+            "pii_detected": generation_result["pii_detected"] or result.has_pii,
         }
 
     @task(task_id="inject_to_kafka")
@@ -254,21 +288,35 @@ def attack_orchestrator() -> None:
         Translate the validated ScenarioConfig into Kafka events and publish.
         Respects SYNTHETIC_INJECTION_DRY_RUN — a dry run only logs events.
         Full event payloads go to Kafka; only the summary is returned via XCom.
+        Fails if Kafka does not accept every event. Retries only if none were sent.
         """
         assert_red_team_enabled()
 
-        from red_team.dags.shared.kafka_injector import inject_scenario
-
-        scenario_id = validated_result["scenario_id"]
-        scenario_dict = json.loads(validated_result["scenario_json"])
-
-        injection = inject_scenario(
-            scenario_id=scenario_id,
-            scenario_dict=scenario_dict,
-            dag_run_id=dag_run_id,
-            # A placeholder is never sent live, even if the setting changed mid-run
-            dry_run=validated_result["dry_run"] or is_dry_run(),
+        from red_team.dags.shared.kafka_injector import (
+            InjectionError,
+            inject_scenario,
         )
+
+        try:
+            injection = inject_scenario(
+                scenario_id=validated_result["scenario_id"],
+                scenario_dict=json.loads(validated_result["scenario_json"]),
+                dag_run_id=dag_run_id,
+                # A placeholder is never sent live, even if the setting changed mid-run
+                dry_run=validated_result["dry_run"] or is_dry_run(),
+            )
+        except InjectionError as exc:
+            if exc.delivered == 0:
+                raise
+            # Some events are in Kafka: log_to_audit will not run, so audit them here,
+            # and do not retry, which would send them twice.
+            _audit_injection(
+                validated_result,
+                injected_at_ms=exc.injected_at_ms,
+                dag_run_id=dag_run_id,
+                dry_run=False,
+            )
+            raise AirflowFailException(str(exc)) from exc
 
         return {
             "scenario_id": injection.scenario_id,
@@ -281,41 +329,22 @@ def attack_orchestrator() -> None:
     @task(task_id="log_to_audit")
     def log_to_audit(
         injection_summary: dict[str, Any],
-        generation_result: dict[str, Any],
+        validated_result: dict[str, Any],
         dag_run_id: str,
     ) -> str:
         """
         Append immutable audit record to synthetic_audit Kafka topic. (Hard Rule #7)
-        This task always runs — even if upstream tasks partially failed — because
-        the audit trail must be complete.
+        Runs after a complete injection; inject_to_kafka audits a partial one itself.
         """
-        from red_team.agents.audit import AuditProducer, make_audit_record
-
-        scenario_id = injection_summary["scenario_id"]
-        # What the injection did, not a second read of the flag: a live injection
-        # must always leave an audit record.
-        dry_run = injection_summary["dry_run"]
-        generation_data = json.loads(generation_result["scenario_json"])
-
-        record = make_audit_record(
-            scenario_id=scenario_id,
-            attack_type=injection_summary["attack_type"],
-            agent_class="attack_orchestrator",
-            agent_version=generation_data.get("agent_version", "1.0.0"),
-            # Cost is tracked in generate_synthetic_fraud; aggregated in Sprint 7
-            cost_usd=0.0,
-            validation_passed=True,
-            pii_detected=False,
-            injected_at_ms=injection_summary.get("injected_at_ms"),
+        _audit_injection(
+            validated_result,
+            injected_at_ms=injection_summary["injected_at_ms"],
             dag_run_id=dag_run_id,
-            dry_run=dry_run,
+            # What the injection did, not a second read of the flag: a live injection
+            # must always leave an audit record.
+            dry_run=injection_summary["dry_run"],
         )
-
-        audit = AuditProducer(dry_run=dry_run)
-        audit.append(record)
-        audit.flush()
-
-        return scenario_id
+        return injection_summary["scenario_id"]
 
     @task(task_id="trigger_detection_eval")
     def trigger_detection_eval(
@@ -413,7 +442,7 @@ def attack_orchestrator() -> None:
     generation = generate_synthetic_fraud(scenario_yaml, dag_run_id)
     validated = validate_output(generation)
     injection = inject_to_kafka(validated, dag_run_id)
-    audit_id = log_to_audit(injection, generation, dag_run_id)
+    audit_id = log_to_audit(injection, validated, dag_run_id)
     trigger_detection_eval(audit_id, injection)
 
 

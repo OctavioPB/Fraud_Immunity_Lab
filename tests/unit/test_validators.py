@@ -134,6 +134,7 @@ class TestValidateAndSanitize:
         data = _valid_scenario(transaction_pattern={"contact": "attacker@evil.com"})
         result, sanitized = validate_and_sanitize(data)
         assert result.valid is True
+        assert result.has_pii is True  # describes the input; the output is clean
         assert "attacker@evil.com" not in str(sanitized)
         assert "[REDACTED]" in str(sanitized)
 
@@ -142,3 +143,35 @@ class TestValidateAndSanitize:
         _, sanitized = validate_and_sanitize(data)
         assert sanitized.get("synthetic") is True
         assert sanitized.get("origin") == "red_team"
+
+    def test_pii_is_reported_for_rejected_scenarios(self) -> None:
+        result, _ = validate_and_sanitize({"attack_type": "x", "to": "a@evil.com"})
+        assert result.valid is False
+        assert result.has_pii is True
+
+    def test_numeric_pii_is_redacted(self) -> None:
+        pattern = {"account": 1234567890, "steps": [1, 2.5, True, None]}
+        result, sanitized = validate_and_sanitize(
+            _valid_scenario(transaction_pattern=pattern)
+        )
+        assert result.has_pii is True
+        assert sanitized["transaction_pattern"] == {
+            "account": "[REDACTED]",
+            "steps": [1, 2.5, True, None],
+        }
+
+    def test_scenario_id_is_not_pii(self) -> None:
+        """Eight digits in a row look like an account number."""
+        scenario_id = "83333218-bd91-41b7-b03e-dca7e2dcaa37"
+        result, sanitized = validate_and_sanitize(
+            _valid_scenario(scenario_id=scenario_id)
+        )
+        assert result.has_pii is False
+        assert sanitized["scenario_id"] == scenario_id
+
+    def test_only_a_uuid_is_exempt_as_scenario_id(self) -> None:
+        result, sanitized = validate_and_sanitize(
+            _valid_scenario(scenario_id="a@evil.com")
+        )
+        assert result.has_pii is True
+        assert sanitized["scenario_id"] == "[REDACTED]"

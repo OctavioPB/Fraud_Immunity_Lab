@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import structlog
-from confluent_kafka import Producer
+from confluent_kafka import KafkaError, Message, Producer
 
 from ingestion.dry_run import resolve_dry_run
 from ingestion.schemas.registry import SchemaRegistry, load_schema, serialize
@@ -45,7 +45,7 @@ _FAIL_REASONS = ["bad_password", "mfa_failed", "account_locked", "ip_blocked"]
 
 @dataclass
 class ProducerStats:
-    produced: int = 0
+    produced: int = 0  # confirmed by Kafka, so only final after a flush
     skipped_dry_run: int = 0
     errors: int = 0
 
@@ -197,11 +197,18 @@ class SyntheticProducer:
                 topic,
                 value=payload,
                 key=record.get("account_id", "").encode(),
+                on_delivery=self._on_delivery,
             )
-            self._stats.produced += 1
         except Exception as exc:
             logger.error("produce_failed", topic=topic, error=str(exc))
             self._stats.errors += 1
+
+    def _on_delivery(self, err: KafkaError | None, msg: Message) -> None:
+        if err is None:
+            self._stats.produced += 1
+            return
+        self._stats.errors += 1
+        logger.error("event_delivery_failed", topic=msg.topic(), error=str(err))
 
     def produce_transaction(
         self,
@@ -301,7 +308,8 @@ class SyntheticProducer:
     def _flush(self) -> None:
         if self._dry_run:
             return
-        undelivered = self._producer.flush(timeout=30)
+        # Longer than delivery.timeout.ms, so every event gets its delivery report
+        undelivered = self._producer.flush(timeout=35)
         if undelivered:
             self._stats.errors += undelivered
             logger.error("synthetic_events_undelivered", count=undelivered)

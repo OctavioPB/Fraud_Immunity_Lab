@@ -55,6 +55,18 @@ class InjectionResult:
         return self.logins_produced + self.transactions_produced + self.devices_produced
 
 
+class InjectionError(RuntimeError):
+    """Kafka did not accept every event. `delivered` of them were still sent."""
+
+    def __init__(self, delivered: int, failed: int, injected_at_ms: int) -> None:
+        super().__init__(
+            f"Kafka did not accept {failed} of {delivered + failed} events"
+        )
+        self.delivered = delivered
+        self.failed = failed
+        self.injected_at_ms = injected_at_ms
+
+
 def inject_scenario(
     scenario_id: str,
     scenario_dict: dict[str, Any],
@@ -70,6 +82,7 @@ def inject_scenario(
       - attack_type: for downstream detection labelling
 
     Full event payloads go to Kafka; only the InjectionResult summary is returned.
+    Raises InjectionError if Kafka did not accept every event.
     """
     attack_type: str = scenario_dict.get("attack_type", "unknown")
     mix = _ATTACK_TYPE_TO_EVENTS.get(attack_type, _DEFAULT_EVENT_MIX)
@@ -104,6 +117,13 @@ def inject_scenario(
     producer.flush()
 
     injected_at_ms = int(time.time() * 1000)
+
+    if producer.stats.errors:
+        raise InjectionError(
+            delivered=producer.stats.produced,
+            failed=producer.stats.errors,
+            injected_at_ms=injected_at_ms,
+        )
 
     result = InjectionResult(
         scenario_id=scenario_id,

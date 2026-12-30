@@ -404,6 +404,22 @@ class TestAuditIntegration:
             ("audit_records_not_sent", 2)
         ]
 
+    def test_removed_pii_is_recorded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        agent = _live_agent()
+        output = json.loads(_valid_llm_response())
+        output["transaction_pattern"] = {"contact": "victim@bank.com"}
+
+        patcher = _patch_openai(agent, json.dumps(output))
+        try:
+            scenario = agent.generate_scenario()
+        finally:
+            patcher.stop()
+
+        assert agent._audit.append.call_args[0][0].pii_detected is True
+        assert agent.pii_detected is True
+        assert "victim@bank.com" not in scenario.model_dump_json()
+
 
 class TestDryRun:
     @pytest.mark.parametrize(

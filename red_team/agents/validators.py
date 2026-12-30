@@ -10,6 +10,7 @@ Two validation passes run on every LLM-generated scenario:
 
 import json
 import re
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -121,10 +122,28 @@ def strip_pii(data: dict[str, Any]) -> dict[str, Any]:
     Recursively replace PII matches with a [REDACTED] placeholder.
     Returns a new dict — does not mutate the original.
     """
-    text = json.dumps(data)
+    return {_redact(k): _redact(v) for k, v in data.items()}
+
+
+def _redact(value: Any) -> Any:  # noqa: ANN401 - any JSON value
+    if isinstance(value, dict):
+        return strip_pii(value)
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return value
+    text = str(value)
     for pattern in _PII_PATTERNS.values():
         text = pattern.sub("[REDACTED]", text)
-    return json.loads(text)  # type: ignore[return-value]
+    # Numbers keep their type unless they matched, e.g. a bare account number
+    return value if text == str(value) else text
+
+
+def _is_uuid(value: object) -> bool:
+    try:
+        return str(uuid.UUID(str(value))) == value
+    except ValueError:
+        return False
 
 
 def validate_and_sanitize(
@@ -132,30 +151,37 @@ def validate_and_sanitize(
 ) -> tuple[ValidationResult, dict[str, Any]]:
     """
     Full validation pipeline for one LLM-generated scenario:
-      1. JSON Schema structural check
-      2. PII scan on the raw output
-      3. If PII found: strip it, log, then re-validate the sanitized copy
+      1. PII scan on the raw output
+      2. JSON Schema structural check
+      3. If PII found: strip it and log its types
 
-    Returns (result, sanitized_data).
+    Returns (result, sanitized_data). result.pii_found describes the input, so
+    has_pii is True even though the returned data is clean.
     If structural validation fails, returns (result, original_data) — do not use the
     data.
     """
-    schema_result = validate_schema(data)
-    if not schema_result.valid:
-        logger.error(
-            "scenario_schema_invalid",
-            errors=schema_result.errors,
-        )
-        return schema_result, data
-
-    pii = scan_for_pii(data)
+    # Our own scenario IDs are not PII, but 8 digits in a row look like an account
+    # number, and redacting them would cut the link to the audit record.
+    to_scan = {
+        k: v for k, v in data.items() if not (k == "scenario_id" and _is_uuid(v))
+    }
+    pii = scan_for_pii(to_scan)
     if pii:
         logger.warning(
             "scenario_pii_detected",
             pii_types=list(pii.keys()),
             # Never log the matched values themselves — they are PII
         )
-        data = strip_pii(data)
-        pii = {}  # clean after strip
 
-    return ValidationResult(valid=True, errors=[], pii_found=pii), data
+    result = validate_schema(data)
+    result.pii_found = pii
+    if not result.valid:
+        logger.error(
+            "scenario_schema_invalid",
+            errors=result.errors,
+        )
+        return result, data
+
+    if pii:
+        data = {**data, **strip_pii(to_scan)}
+    return result, data

@@ -457,8 +457,8 @@ ImmunityScore (0–100) =
 - [x] Give the Airflow containers their own image (`infra/Dockerfile.airflow`) with the project code, dependencies and service settings, and repair the scheduler health check. The attack DAG ran end to end, dry and live, with a stand-in for OpenAI
 - [x] Send the attacker agents' own audit records before the Airflow task ends, including failed attempts, and label them with the Airflow dry-run setting. Records that cannot be sent are logged as errors
 - [x] Stop paid calls in dry runs: agents return a marked placeholder scenario, embeddings and the detection check are skipped, and placeholders are never sent live or saved to the scenario library
-- [ ] Fail the injection task when Kafka does not accept the events. With missing topics, a live run reported success although nothing was sent
-- [ ] Record `pii_detected` correctly. `validate_and_sanitize` clears the result after removing the PII, so audit records always say `false`
+- [x] Fail the injection task when Kafka does not accept the events. A partly sent scenario is audited and not retried
+- [x] Record `pii_detected` correctly in both audit records. Scenario IDs are no longer mistaken for account numbers and redacted (2.7% were), and PII written as a number is redacted instead of raising an error
 
 ### Gate
 - All unit tests pass with no network access, and CI is green
