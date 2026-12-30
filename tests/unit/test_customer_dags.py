@@ -1,8 +1,10 @@
 """Runs the onboarding and weekly report DAGs with a fake Airflow."""
 
+import smtplib
 import unittest.mock as mock
 
 import pytest
+from structlog.testing import capture_logs
 
 from api.schemas.immunity_score import AttackTypeCoverage
 from tests.unit.fakes import FakeAirflow
@@ -213,6 +215,28 @@ class TestWeeklyReport:
         run, _ = self._run(airflow)
         assert run.results["deliver_reports"]["emails_failed"] == 1
 
+    @pytest.mark.parametrize("refused", [False, True])
+    def test_address_is_not_logged_or_stored(
+        self,
+        airflow: FakeAirflow,
+        tenants: mock.MagicMock,
+        calculator: mock.MagicMock,
+        smtp: mock.MagicMock,
+        refused: bool,
+    ) -> None:
+        address = "ops@acme.test"
+        airflow.variables["TENANT_ACME_BANK_CONTACT_EMAIL"] = address
+        if refused:
+            smtp.sendmail.side_effect = smtplib.SMTPRecipientsRefused(
+                {address: (550, b"unknown")}
+            )
+        with capture_logs() as logs:
+            run, _ = self._run(airflow)
+        outcome = "failed" if refused else "sent"
+        assert f"weekly_report_email_{outcome}" in [entry["event"] for entry in logs]
+        assert address not in str(logs)
+        assert address not in str(run.results)  # Airflow stores and logs these
+
     def test_one_bad_tenant_does_not_block_the_others(
         self, airflow: FakeAirflow, tenants: mock.MagicMock, calculator: mock.MagicMock
     ) -> None:
@@ -227,4 +251,4 @@ class TestWeeklyReport:
     ) -> None:
         monkeypatch.delenv("SMTP_HOST", raising=False)
         module, _ = airflow.load("weekly_report_dag")
-        assert module._send_report_email({"tenant_id": "a"}) is False
+        assert module._send_report_email({"tenant_id": "a"}, "ops@acme.test") is False

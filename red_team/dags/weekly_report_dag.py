@@ -136,7 +136,6 @@ def weekly_report_dag() -> None:
                         "total_attack_types": len(scenario_coverage),
                         "spend_usd": round(spend, 2),
                         "budget_usd": budget,
-                        "contact_email": _get_tenant_email(tenant_id),
                         "generated_at_ms": int(time.time() * 1000),
                     }
                 )
@@ -188,10 +187,10 @@ def weekly_report_dag() -> None:
                 f"Spend: ${report['spend_usd']:.2f}/${report['budget_usd']:.2f}"
             )
 
-            # Deliver email
-            email = report.get("contact_email", "")
+            # Looked up here because Airflow stores and logs what tasks return
+            email = _get_tenant_email(tenant_id)
             if email:
-                success = _send_report_email(report)
+                success = _send_report_email(report, email)
                 if success:
                     delivered += 1
                 else:
@@ -231,7 +230,7 @@ def _get_tenant_email(tenant_id: str) -> str:
         return ""
 
 
-def _send_report_email(report: dict[str, Any]) -> bool:
+def _send_report_email(report: dict[str, Any], to_addr: str) -> bool:
     """Send HTML email report via SMTP. Returns True on success."""
     import smtplib
 
@@ -301,27 +300,25 @@ def _send_report_email(report: dict[str, Any]) -> bool:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
         msg["From"] = from_addr
-        msg["To"] = report["contact_email"]
+        msg["To"] = to_addr
         msg.attach(MIMEText(html, "html"))
 
         with smtplib.SMTP(smtp_host, smtp_port) as server:
             server.starttls()
             if smtp_user:
                 server.login(smtp_user, smtp_pass)
-            server.sendmail(from_addr, [report["contact_email"]], msg.as_string())
+            server.sendmail(from_addr, [to_addr], msg.as_string())
 
-        log.info(
-            "weekly_report_email_sent",
-            tenant_id=report["tenant_id"],
-            to=report["contact_email"],
-        )
+        log.info("weekly_report_email_sent", tenant_id=report["tenant_id"])
         return True
 
     except Exception as exc:
         log.error(
             "weekly_report_email_failed",
             tenant_id=report.get("tenant_id"),
-            error=str(exc),
+            # The message of an SMTP error can quote the address
+            error=type(exc).__name__,
+            smtp_code=getattr(exc, "smtp_code", None),
         )
         return False
 

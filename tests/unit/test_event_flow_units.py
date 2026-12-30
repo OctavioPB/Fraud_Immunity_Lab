@@ -72,7 +72,14 @@ class TestLiveDetectionFlag:
         base = "ingestion.consumers.base_consumer"
         with mock.patch(f"{base}.Consumer"), mock.patch(f"{base}.Producer"):
             consumer = TransactionConsumer()
-        event = producer.build_transaction(account_id="raw-account")
+        event = producer.build_transaction(
+            account_id="raw-account",
+            extra_metadata={
+                "receiver_account_id": "raw-receiver",
+                "category": "travel",
+                "geo_country": "MX",
+            },
+        )
         target = "ml.anomaly.anomaly_pipeline.run_detection_pipeline"
         with mock.patch(target) as pipeline:
             consumer.process(event)
@@ -93,6 +100,13 @@ class TestLiveDetectionFlag:
         pipeline.assert_called_once()
         assert pipeline.call_args.args[0]["transaction_id"] == event["transaction_id"]
         assert "raw-account" not in str(pipeline.call_args)  # Hard Rule #4
+        assert "raw-receiver" not in str(pipeline.call_args)
+        assert pipeline.call_args.args[0]["metadata"] == {
+            "category": "travel",
+            "geo_country": "MX",
+            "synthetic": "true",  # Hard Rule #3
+            "origin": "red_team",
+        }
 
     @pytest.mark.parametrize("enabled", [True, False])
     def test_missing_secret_stops_the_consumer_before_it_connects(

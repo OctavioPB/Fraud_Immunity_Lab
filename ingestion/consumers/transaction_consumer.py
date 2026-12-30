@@ -24,6 +24,10 @@ logger = structlog.get_logger(__name__)
 
 _SCHEMA = load_schema("transaction_event")
 
+# Only these details are queued for detection. Others can identify people, such as
+# the receiver's account number.
+_QUEUED_METADATA = frozenset({"category", "geo_country", "synthetic", "origin"})
+
 
 def live_detection_enabled() -> bool:
     """
@@ -83,9 +87,15 @@ class TransactionConsumer(BaseConsumer):
 
         from ml.anomaly.anomaly_pipeline import run_detection_pipeline
 
-        # Hard Rule #4: the raw account ID never leaves this process
+        # Hard Rule #4: raw account IDs never leave this process
         account_token = self._tokenizer.tokenize(event.account_id)
-        payload = {**event.model_dump(), "account_id": account_token}
+        payload = {
+            **event.model_dump(),
+            "account_id": account_token,
+            "metadata": {
+                k: v for k, v in event.metadata.items() if k in _QUEUED_METADATA
+            },
+        }
         run_detection_pipeline(
             payload,
             account_token,
