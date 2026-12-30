@@ -8,6 +8,7 @@ Enforces (all non-negotiable):
   - Append-only audit record to synthetic_audit on every call (Hard Rule #7)
   - Rate limiting and cost budget cap per session
   - JSON Schema validation with up to 3 retry attempts
+  - No LLM calls in a dry run: agents return a marked placeholder scenario
 """
 
 import functools
@@ -23,6 +24,7 @@ from typing import Any, ParamSpec, TypeVar
 import structlog
 from pydantic import BaseModel, Field
 
+from ingestion.dry_run import resolve_dry_run
 from red_team.agents.audit import AuditProducer, make_audit_record
 from red_team.agents.validators import validate_and_sanitize
 
@@ -114,6 +116,7 @@ class BaseAgent(ABC):
         self,
         model: str | None = None,
         budget_usd: float | None = None,
+        dry_run: bool | None = None,
     ) -> None:
         self._model = model or os.getenv("OPENAI_AGENT_MODEL", "gpt-4o")
         # `is None`, not `or`: a budget of 0.0 is valid and blocks every call
@@ -125,7 +128,9 @@ class BaseAgent(ABC):
         self._total_cost_usd: float = 0.0
         self._call_count: int = 0
         self._rate_limiter = _RateLimiter(self._CALLS_PER_MINUTE)
-        self._audit = AuditProducer()
+        # DAGs pass is_dry_run(); otherwise the env var decides
+        self._dry_run = resolve_dry_run(dry_run)
+        self._audit = AuditProducer(dry_run=self._dry_run)
 
     # ── Subclass interface ────────────────────────────────────────────────────
 
@@ -165,7 +170,67 @@ class BaseAgent(ABC):
         Generate one validated fraud scenario. Retries up to 3 times on failure.
         Appends an audit record to synthetic_audit on EVERY attempt (pass or fail).
         Hard Rules #3, #4, #5, #7 are all enforced here.
+
+        A dry run makes no LLM call and returns a placeholder scenario.
         """
+        if self._dry_run:
+            return self._placeholder_scenario(**kwargs)
+        try:
+            return self._generate_with_llm(**kwargs)
+        finally:
+            # append() only queues; without this, records are lost when the task exits
+            self._audit.flush()
+
+    def _placeholder_scenario(
+        self,
+        *,
+        complexity: str = "high",
+        target_segment: str = "retail_banking",
+        evasion_tactics: list[str] | None = None,
+        **_: Any,
+    ) -> ScenarioConfig:
+        """Stand-in for LLM output, so a dry run can exercise the later steps."""
+        scenario = ScenarioConfig(
+            attack_type=self.attack_type,
+            complexity=complexity,
+            target_segment=target_segment,
+            evasion_tactics=evasion_tactics or ["dry_run_placeholder"],
+            transaction_pattern={"dry_run_placeholder": True},
+            expected_detection_signals=["dry_run_placeholder"],
+        )
+        self._append_audit(
+            scenario.scenario_id, cost=0.0, validation_passed=True, pii_detected=False
+        )
+        logger.info(
+            "scenario_placeholder_returned",
+            attack_type=scenario.attack_type,
+            scenario_id=scenario.scenario_id,
+            note="Dry run: no LLM call was made",
+        )
+        return scenario
+
+    def _append_audit(
+        self,
+        scenario_id: str,
+        *,
+        cost: float,
+        validation_passed: bool,
+        pii_detected: bool,
+    ) -> None:
+        self._audit.append(
+            make_audit_record(
+                scenario_id=scenario_id,
+                attack_type=self.attack_type,
+                agent_class=type(self).__name__,
+                agent_version=_AGENT_VERSION,
+                cost_usd=cost,
+                validation_passed=validation_passed,
+                pii_detected=pii_detected,
+                dry_run=self._dry_run,
+            )
+        )
+
+    def _generate_with_llm(self, **kwargs: Any) -> ScenarioConfig:
         import openai
 
         self._check_budget(projected_additional=0.002)  # rough pre-flight check
@@ -219,16 +284,11 @@ class BaseAgent(ABC):
                 scenario = ScenarioConfig(**data)
 
                 # Hard Rule #7: audit record appended before any injection
-                self._audit.append(
-                    make_audit_record(
-                        scenario_id=scenario_id,
-                        attack_type=self.attack_type,
-                        agent_class=type(self).__name__,
-                        agent_version=_AGENT_VERSION,
-                        cost_usd=cost,
-                        validation_passed=True,
-                        pii_detected=pii_detected,
-                    )
+                self._append_audit(
+                    scenario_id,
+                    cost=cost,
+                    validation_passed=True,
+                    pii_detected=pii_detected,
                 )
 
                 logger.info(
@@ -244,16 +304,11 @@ class BaseAgent(ABC):
             except Exception as exc:
                 last_exc = exc
                 # Audit the failed attempt too (Hard Rule #7)
-                self._audit.append(
-                    make_audit_record(
-                        scenario_id=scenario_id,
-                        attack_type=self.attack_type,
-                        agent_class=type(self).__name__,
-                        agent_version=_AGENT_VERSION,
-                        cost_usd=cost,
-                        validation_passed=validation_passed,
-                        pii_detected=pii_detected,
-                    )
+                self._append_audit(
+                    scenario_id,
+                    cost=cost,
+                    validation_passed=validation_passed,
+                    pii_detected=pii_detected,
                 )
                 logger.warning(
                     "scenario_generation_attempt_failed",
@@ -289,10 +344,13 @@ class BaseAgent(ABC):
                 total=count,
             )
 
-        self._audit.flush()
         return results
 
     # ── Observability ─────────────────────────────────────────────────────────
+
+    @property
+    def dry_run(self) -> bool:
+        return self._dry_run
 
     @property
     def total_cost_usd(self) -> float:

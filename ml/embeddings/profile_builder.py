@@ -63,7 +63,7 @@ class ProfileBuilder:
         openai_api_key: OpenAI API key. Falls back to `OPENAI_API_KEY` env var.
         pinecone_api_key: Pinecone API key. Falls back to `PINECONE_API_KEY` env var.
         pinecone_environment: Pinecone environment. Falls back to env var.
-        dry_run: If True, computes embeddings but does not upsert to Pinecone.
+        dry_run: If True, makes no paid embedding call and does not upsert to Pinecone.
         tokenizer: PIITokenizer instance. A default instance is created if not provided.
     """
 
@@ -239,6 +239,23 @@ class ProfileBuilder:
             )
 
         embedding_text = self._tokenizer.build_embedding_text(account_token, stats)
+
+        if self._dry_run:
+            log.info(
+                "profile_build_dry_run",
+                account_token=account_token,
+                tenant_id=tenant_id,
+                transaction_count=transaction_count,
+                embedding_text_length=len(embedding_text),
+            )
+            return ProfileUpsertResult(
+                account_token=account_token,
+                label="legitimate",
+                upserted=False,
+                dry_run=True,
+                transaction_count=transaction_count,
+            )
+
         vector = self._embed(embedding_text)
 
         metadata: dict[str, Any] = {
@@ -248,22 +265,6 @@ class ProfileBuilder:
             "transaction_count": transaction_count,
             "tenant_id": tenant_id,
         }
-
-        if self._dry_run:
-            log.info(
-                "profile_build_dry_run",
-                account_token=account_token,
-                tenant_id=tenant_id,
-                transaction_count=transaction_count,
-                embedding_dim=len(vector),
-            )
-            return ProfileUpsertResult(
-                account_token=account_token,
-                label="legitimate",
-                upserted=False,
-                dry_run=True,
-                transaction_count=transaction_count,
-            )
 
         namespace = _pinecone_namespace(tenant_id)
         try:

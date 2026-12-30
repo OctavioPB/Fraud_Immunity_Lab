@@ -97,29 +97,26 @@ class TestComputeBehavioralStats:
 
 class TestBuildProfile:
     def test_returns_profile_upsert_result(self, builder: ProfileBuilder) -> None:
-        # dry_run=True — no OpenAI or Pinecone call
-        # We need to patch _embed since dry_run check happens after embed call
-        import unittest.mock as mock
-
-        with mock.patch.object(builder, "_embed", return_value=[0.1] * 3072):
-            result = builder.build_profile("acc-001", _make_transactions(10))
+        result = builder.build_profile("acc-001", _make_transactions(10))
 
         assert isinstance(result, ProfileUpsertResult)
 
-    def test_dry_run_does_not_upsert(self, builder: ProfileBuilder) -> None:
+    def test_dry_run_does_not_embed_or_upsert(self, builder: ProfileBuilder) -> None:
         import unittest.mock as mock
 
-        with mock.patch.object(builder, "_embed", return_value=[0.0] * 3072):
+        with (
+            mock.patch.object(builder, "_embed") as embed,
+            mock.patch.object(builder, "_get_index") as get_index,
+        ):
             result = builder.build_profile("acc-dry", _make_transactions(5))
+        embed.assert_not_called()
+        get_index.assert_not_called()
 
         assert result.dry_run is True
         assert result.upserted is False
 
     def test_account_token_is_not_raw_id(self, builder: ProfileBuilder) -> None:
-        import unittest.mock as mock
-
-        with mock.patch.object(builder, "_embed", return_value=[0.0] * 3072):
-            result = builder.build_profile("ACC-SENSITIVE", _make_transactions(5))
+        result = builder.build_profile("ACC-SENSITIVE", _make_transactions(5))
 
         assert result.account_token.startswith("tok_")
         assert "SENSITIVE" not in result.account_token

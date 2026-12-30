@@ -14,11 +14,14 @@ import os
 import time
 import uuid
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from ingestion.dry_run import resolve_dry_run
+
+if TYPE_CHECKING:
+    from confluent_kafka import KafkaError, Message
 
 logger = structlog.get_logger(__name__)
 
@@ -95,6 +98,7 @@ class AuditProducer:
                 self._topic,
                 value=payload,
                 key=record.scenario_id.encode(),
+                on_delivery=_log_failed_delivery,
             )
             self._producer.poll(0)
         except Exception as exc:
@@ -107,8 +111,25 @@ class AuditProducer:
             )
 
     def flush(self) -> None:
-        if self._producer is not None:
-            self._producer.flush(timeout=10)
+        """Wait for queued records to be sent. Call before the process can exit."""
+        if self._producer is None:
+            return
+        unsent = self._producer.flush(timeout=10)
+        if unsent:
+            logger.error(
+                "audit_records_not_sent",
+                count=unsent,
+                note="They are only in this log, as audit_record events",
+            )
+
+
+def _log_failed_delivery(err: "KafkaError | None", msg: "Message") -> None:
+    if err is not None:
+        logger.error(
+            "audit_delivery_failed",
+            scenario_id=(msg.key() or b"").decode(),
+            error=str(err),
+        )
 
 
 def make_audit_record(

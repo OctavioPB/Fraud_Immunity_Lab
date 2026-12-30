@@ -64,7 +64,7 @@ class SyntheticProfileInjector:
     Args:
         openai_api_key: OpenAI API key. Falls back to `OPENAI_API_KEY` env var.
         pinecone_api_key: Pinecone API key. Falls back to `PINECONE_API_KEY` env var.
-        dry_run: If True, computes embeddings but does not upsert to Pinecone.
+        dry_run: If True, makes no paid embedding call and does not upsert to Pinecone.
         tokenizer: PIITokenizer instance for account ID tokenization.
     """
 
@@ -198,6 +198,24 @@ class SyntheticProfileInjector:
         profile_vector_id = f"synthetic_{scenario_id}"
 
         embedding_text = self._scenario_to_text(scenario)
+
+        if self._dry_run:
+            log.info(
+                "synthetic_profile_injection_dry_run",
+                scenario_id=scenario_id,
+                attack_type=attack_type,
+                tenant_id=tenant_id,
+                embedding_text_length=len(embedding_text),
+                synthetic=True,
+            )
+            return InjectionResult(
+                scenario_id=scenario_id,
+                attack_type=attack_type,
+                profile_vector_id=profile_vector_id,
+                upserted=False,
+                dry_run=True,
+            )
+
         vector = self._embed(embedding_text)
 
         # Hard Rule #3: synthetic=true is mandatory
@@ -217,23 +235,6 @@ class SyntheticProfileInjector:
             metadata["dag_run_id"] = dag_run_id
 
         namespace = _pinecone_namespace(tenant_id)
-
-        if self._dry_run:
-            log.info(
-                "synthetic_profile_injection_dry_run",
-                scenario_id=scenario_id,
-                attack_type=attack_type,
-                tenant_id=tenant_id,
-                embedding_dim=len(vector),
-                synthetic=True,
-            )
-            return InjectionResult(
-                scenario_id=scenario_id,
-                attack_type=attack_type,
-                profile_vector_id=profile_vector_id,
-                upserted=False,
-                dry_run=True,
-            )
 
         try:
             index = self._get_index()

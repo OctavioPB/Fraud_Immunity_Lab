@@ -8,7 +8,7 @@ Runs a full synthetic fraud attack cycle on a configurable schedule:
       ↓
   check_kill_switch         ← aborts entire run if RED_TEAM_ENABLED=false
       ↓
-  generate_synthetic_fraud  ← LLM agent call; scenario_id flows forward via XCom
+  generate_synthetic_fraud  ← LLM agent call (a placeholder in a dry run)
       ↓
   validate_output           ← structural + PII validation gate
       ↓
@@ -16,7 +16,7 @@ Runs a full synthetic fraud attack cycle on a configurable schedule:
       ↓
   log_to_audit              ← immutable record on synthetic_audit topic (Hard Rule #7)
       ↓
-  trigger_detection_eval    ← stub; wired to Sprint 5 drift detector
+  trigger_detection_eval    ← drift detector check (skipped in a dry run)
 
 XCom discipline: only scenario_id (str) and scenario_dict (compact JSON) flow
 between tasks. Full event payloads go exclusively through Kafka.
@@ -64,6 +64,10 @@ doc_md = """
 **Kill-switch**: Set Airflow Variable `RED_TEAM_ENABLED = false` to stop all activity.
 The `check_kill_switch` task will raise `AirflowSkipException` and all downstream tasks
 are skipped within one DAG evaluation cycle.
+
+**Dry run**: Set Airflow Variable `SYNTHETIC_INJECTION_DRY_RUN = true`. Nothing is sent
+to Kafka and no paid OpenAI call is made: the agent returns a placeholder scenario and
+the detection evaluation is skipped. Audit records are only logged.
 
 **Dependencies**:
 - Airflow Connections: `kafka_default`, `openai_default`
@@ -146,11 +150,12 @@ def attack_orchestrator() -> None:
         return chosen
 
     @task(task_id="generate_synthetic_fraud")
-    def generate_synthetic_fraud(scenario_yaml: str, dag_run_id: str) -> dict[str, str]:
+    def generate_synthetic_fraud(scenario_yaml: str, dag_run_id: str) -> dict[str, Any]:
         """
         Load scenario YAML, select the matching attacker agent, call
         generate_scenario().
-        Returns {"scenario_id": str, "scenario_json": str} — compact; no event payloads.
+        Returns {"scenario_id": str, "scenario_json": str, "dry_run": bool} — compact;
+        no event payloads.
         """
         assert_red_team_enabled()
 
@@ -180,7 +185,7 @@ def attack_orchestrator() -> None:
         }
 
         agent_cls = _AGENT_MAP.get(scenario_cfg.attack_type, PhishingAgent)
-        agent = agent_cls(budget_usd=budget)
+        agent = agent_cls(budget_usd=budget, dry_run=is_dry_run())
 
         generated = agent.generate_scenario(
             complexity=scenario_cfg.complexity,
@@ -196,15 +201,17 @@ def attack_orchestrator() -> None:
             attack_type=generated.attack_type,
             cost_usd=agent.total_cost_usd,
             dag_run_id=dag_run_id,
+            dry_run=agent.dry_run,
         )
 
         return {
             "scenario_id": generated.scenario_id,
             "scenario_json": generated.model_dump_json(),
+            "dry_run": agent.dry_run,
         }
 
     @task(task_id="validate_output")
-    def validate_output(generation_result: dict[str, str]) -> dict[str, str]:
+    def validate_output(generation_result: dict[str, Any]) -> dict[str, Any]:
         """
         Final validation gate before injection.
         Re-runs the full validate_and_sanitize pipeline on the generated scenario.
@@ -235,11 +242,12 @@ def attack_orchestrator() -> None:
         return {
             "scenario_id": scenario_id,
             "scenario_json": json.dumps(sanitized),
+            "dry_run": generation_result["dry_run"],
         }
 
     @task(task_id="inject_to_kafka")
     def inject_to_kafka(
-        validated_result: dict[str, str],
+        validated_result: dict[str, Any],
         dag_run_id: str,
     ) -> dict[str, Any]:
         """
@@ -258,7 +266,8 @@ def attack_orchestrator() -> None:
             scenario_id=scenario_id,
             scenario_dict=scenario_dict,
             dag_run_id=dag_run_id,
-            dry_run=is_dry_run(),
+            # A placeholder is never sent live, even if the setting changed mid-run
+            dry_run=validated_result["dry_run"] or is_dry_run(),
         )
 
         return {
@@ -272,7 +281,7 @@ def attack_orchestrator() -> None:
     @task(task_id="log_to_audit")
     def log_to_audit(
         injection_summary: dict[str, Any],
-        generation_result: dict[str, str],
+        generation_result: dict[str, Any],
         dag_run_id: str,
     ) -> str:
         """
@@ -309,7 +318,9 @@ def attack_orchestrator() -> None:
         return scenario_id
 
     @task(task_id="trigger_detection_eval")
-    def trigger_detection_eval(scenario_id: str) -> dict[str, Any]:
+    def trigger_detection_eval(
+        scenario_id: str, injection_summary: dict[str, Any]
+    ) -> dict[str, Any]:
         """
         Signal the detection layer to evaluate this scenario.
 
@@ -322,6 +333,11 @@ def attack_orchestrator() -> None:
         import structlog
 
         log = structlog.get_logger(__name__)
+
+        # Each evaluated account costs a paid embedding call
+        if injection_summary["dry_run"] or is_dry_run():
+            log.info("detection_eval_skipped_dry_run", scenario_id=scenario_id)
+            return {"scenario_id": scenario_id, "eval_status": "skipped_dry_run"}
 
         # Retrieve the scenario dict from XCom via the injected scenario_id.
         # Sprint 5: we pass a representative scenario dict reconstructed from context.
@@ -398,7 +414,7 @@ def attack_orchestrator() -> None:
     validated = validate_output(generation)
     injection = inject_to_kafka(validated, dag_run_id)
     audit_id = log_to_audit(injection, generation, dag_run_id)
-    trigger_detection_eval(audit_id)
+    trigger_detection_eval(audit_id, injection)
 
 
 # Instantiate the DAG

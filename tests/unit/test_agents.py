@@ -11,9 +11,11 @@ import unittest.mock as mock
 import uuid
 
 import pytest
+import structlog
 from pydantic import ValidationError
 
 from red_team.agents.account_takeover_agent import AccountTakeoverAgent
+from red_team.agents.audit import AuditProducer
 from red_team.agents.base_agent import (
     BaseAgent,
     BudgetExceededError,
@@ -23,6 +25,7 @@ from red_team.agents.base_agent import (
 )
 from red_team.agents.laundering_agent import LaunderingAgent
 from red_team.agents.phishing_agent import PhishingAgent
+from red_team.agents.validators import validate_and_sanitize
 
 
 @pytest.fixture(autouse=True)
@@ -81,6 +84,14 @@ def _mock_openai_response(content: str) -> mock.MagicMock:
     resp.usage.prompt_tokens = 500
     resp.usage.completion_tokens = 300
     return resp
+
+
+def _live_agent(
+    cls: type[BaseAgent] = PhishingAgent, budget_usd: float | None = None
+) -> BaseAgent:
+    """An agent that calls the (mocked) LLM, with its audit producer mocked too."""
+    with mock.patch("red_team.agents.base_agent.AuditProducer"):
+        return cls(budget_usd=budget_usd, dry_run=False)
 
 
 def _patch_openai(agent: BaseAgent, content: str) -> mock.MagicMock:
@@ -188,7 +199,7 @@ class TestPhishingAgentGeneration:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent()
+        agent = _live_agent()
 
         patcher = _patch_openai(agent, _valid_llm_response("phishing"))
         try:
@@ -205,7 +216,7 @@ class TestPhishingAgentGeneration:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent()
+        agent = _live_agent()
 
         # LLM output that forgets the tag — base_agent must enforce it
         bad_output = json.dumps(
@@ -234,7 +245,7 @@ class TestPhishingAgentGeneration:
 
     def test_budget_exceeded_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent(budget_usd=0.0)  # zero budget
+        agent = _live_agent(budget_usd=0.0)  # zero budget
 
         with (
             mock.patch("openai.OpenAI") as openai_cls,
@@ -248,7 +259,7 @@ class TestPhishingAgentGeneration:
     ) -> None:
         """An invalid first answer uses up the budget, so no second call is made."""
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent(budget_usd=0.003)  # one mocked call costs 0.00425
+        agent = _live_agent(budget_usd=0.003)  # one mocked call costs 0.00425
 
         with (
             mock.patch("openai.OpenAI") as openai_cls,
@@ -263,7 +274,7 @@ class TestPhishingAgentGeneration:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent(budget_usd=100.0)
+        agent = _live_agent(budget_usd=100.0)
 
         patcher = _patch_openai(agent, _valid_llm_response("phishing"))
         try:
@@ -305,7 +316,7 @@ class TestAuditIntegration:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent()
+        agent = _live_agent()
 
         patcher = _patch_openai(agent, _valid_llm_response("phishing"))
         with mock.patch.object(agent._audit, "append") as mock_append:
@@ -323,7 +334,7 @@ class TestAuditIntegration:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RED_TEAM_ENABLED", "true")
-        agent = PhishingAgent()
+        agent = _live_agent()
 
         # Return structurally invalid JSON from LLM
         invalid_response = json.dumps(
@@ -339,3 +350,92 @@ class TestAuditIntegration:
 
         # Audit records must be written even for failed attempts
         assert mock_append.called
+
+    def test_records_are_sent_before_returning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Queued records are lost if the Airflow task ends before a flush."""
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        # The agent's choice must win over the env var, which conftest sets to "true"
+        with mock.patch("confluent_kafka.Producer") as producer_cls:
+            agent = PhishingAgent(dry_run=False)
+        producer = producer_cls.return_value
+        producer.flush.return_value = 0
+
+        patcher = _patch_openai(agent, _valid_llm_response("phishing"))
+        try:
+            scenario = agent.generate_scenario()
+        finally:
+            patcher.stop()
+
+        calls = [c[0] for c in producer.method_calls]
+        assert calls == ["produce", "poll", "flush"]
+        record = json.loads(producer.produce.call_args.kwargs["value"])
+        assert record["scenario_id"] == scenario.scenario_id
+        assert record["dry_run"] is False
+        assert record["cost_usd"] > 0
+
+    @pytest.mark.parametrize("budget", [0.003, 100.0])
+    def test_failed_attempts_are_sent_too(
+        self, monkeypatch: pytest.MonkeyPatch, budget: float
+    ) -> None:
+        """Whether retries run out or the budget does."""
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        agent = _live_agent(budget_usd=budget)
+
+        patcher = _patch_openai(agent, "{}")
+        try:
+            with pytest.raises(RuntimeError):
+                agent.generate_scenario()
+        finally:
+            patcher.stop()
+
+        assert agent._audit.append.called
+        assert agent._audit.method_calls[-1] == mock.call.flush()
+
+    def test_unsent_records_are_reported(self) -> None:
+        with mock.patch("confluent_kafka.Producer") as producer_cls:
+            audit = AuditProducer(dry_run=False)
+        producer_cls.return_value.flush.return_value = 2
+
+        with structlog.testing.capture_logs() as logs:
+            audit.flush()
+        assert [(e["event"], e["count"]) for e in logs] == [
+            ("audit_records_not_sent", 2)
+        ]
+
+
+class TestDryRun:
+    @pytest.mark.parametrize(
+        "cls", [PhishingAgent, LaunderingAgent, AccountTakeoverAgent]
+    )
+    def test_no_llm_call(
+        self, monkeypatch: pytest.MonkeyPatch, cls: type[BaseAgent]
+    ) -> None:
+        monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+        # The agent's choice must win over the env var
+        monkeypatch.setenv("SYNTHETIC_INJECTION_DRY_RUN", "false")
+        agent = cls(dry_run=True)
+
+        with (
+            mock.patch("openai.OpenAI") as openai_cls,
+            mock.patch.object(agent._audit, "append") as append,
+        ):
+            scenario = agent.generate_scenario(complexity="low")
+
+        openai_cls.assert_not_called()
+        assert agent.total_cost_usd == 0
+        assert scenario.attack_type == agent.attack_type
+        assert scenario.complexity == "low"
+        assert scenario.synthetic is True
+        assert scenario.transaction_pattern == {"dry_run_placeholder": True}
+        # The DAG validates the scenario again before injecting it
+        assert validate_and_sanitize(scenario.model_dump())[0].valid
+
+        record = append.call_args[0][0]
+        assert record.dry_run is True
+        assert record.scenario_id == scenario.scenario_id
+
+    def test_kill_switch_still_applies(self) -> None:
+        with pytest.raises(RuntimeError, match="RED_TEAM_ENABLED"):
+            PhishingAgent(dry_run=True).generate_scenario()
