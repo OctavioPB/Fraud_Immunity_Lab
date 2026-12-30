@@ -31,6 +31,8 @@ x-airflow-common: &airflow-common
     REDIS_URL: redis://redis:6379/0
     DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-large}
+    DRIFT_THRESHOLD_DEFAULT: ${DRIFT_THRESHOLD_DEFAULT:-0.85}
     PINECONE_API_KEY: ${PINECONE_API_KEY:-}
     # No default: DAG tasks that tokenize account IDs fail until .env sets it
     PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}
@@ -61,6 +63,8 @@ x-worker-common: &worker-common
     REDIS_URL: redis://redis:6379/0
     DATABASE_URL: postgresql://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-large}
+    DRIFT_THRESHOLD_DEFAULT: ${DRIFT_THRESHOLD_DEFAULT:-0.85}
     PINECONE_API_KEY: ${PINECONE_API_KEY:-}
     # No default: graph ingestion and live detection refuse to start without it
     PII_TOKEN_SECRET: ${PII_TOKEN_SECRET:-}

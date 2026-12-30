@@ -482,7 +482,7 @@ ImmunityScore (0–100) =
 - [x] Call `record_scenario_run()` with 30-day results. PostgreSQL is the source of truth; Redis is only a cache
 - [x] **D9** Evaluate the events that were injected, with the attack type from the scenario file
 - [x] **D9** Give attacked accounts a simulated normal history, so that drift can be measured, and measure false alarms on simulated ordinary payments
-- [ ] Check with real embeddings that the drift detector lets ordinary payments pass. It compares the text of one payment with the text of a whole profile, so the 0.85 threshold may flag almost everything
+- [ ] Check with real embeddings that the drift detector lets ordinary payments pass. It compares the text of one payment with the text of a whole profile, so the 0.85 threshold may flag almost everything. The script is ready (`python -m ml.anomaly.check_threshold --pay`, under one cent); it still has to be run with an OpenAI key
 - [x] **D16** Pass `tenant_id` through the orchestrator, detection and results
 - [ ] **D16** Give every tenant the reference fraud profiles (only `default` has them), and pass the tenant to the graph queries
 - [ ] Measure false alarms on real, reviewed traffic, and use that rate in place of the simulated one

@@ -94,6 +94,17 @@ make seed
 
 Creates Kafka topics, Pinecone index namespaces, and Neo4j uniqueness constraints.
 
+### 6. Check the drift detector's limit (optional)
+
+The detector flags a payment whose similarity to the customer's profile is below 0.85. This has not been checked with real embeddings, so it may flag ordinary payments too. To check it, set `OPENAI_API_KEY` in `.env` and run this from the repository folder, in the environment from step 2:
+
+```bash
+python -m ml.anomaly.check_threshold          # free: shows the size and cost
+python -m ml.anomaly.check_threshold --pay    # calls OpenAI, under one cent
+```
+
+It uses made-up customers and attacks, stores nothing, and does not need the local stack. The last lines say whether to keep the limit, change it, or change how the detector compares payments.
+
 ## Quick Start
 
 Once `make up && make seed` completes:
