@@ -450,7 +450,8 @@ ImmunityScore (0–100) =
 - [x] Limit the synthetic-tag check to files that write data, and reject data marked `synthetic: False`. This exposed the onboarding DAG, which labelled its generated history as live; now fixed
 - [x] Repair the ESLint configuration, which crashed before checking anything
 - [x] Make the Neo4j uniqueness constraints per tenant, and look up nodes by tenant and ID together. `make seed` also upgrades existing databases
-- [ ] Raise unit test coverage from 50% to the 80% that CI requires. Most DAGs, `tenant_provisioner.py`, `admin.py` and `synthetic_profile_injector.py` have little or none
+- [x] Raise unit test coverage from 50% to the 80% that CI requires. Unit tests run whole DAGs with a small stand-in for Airflow (`tests/unit/fakes.py`)
+- [ ] Restrict `/tenants` to administrators. Any signed-in user can list, create and deactivate every tenant, and `POST /feedback/nps` accepts any `tenant_id`
 - [x] Format the repo with Black and Prettier, and apply the automatic Ruff fixes
 - [x] Fix the 261 remaining Ruff findings by hand. `random` is allowed only in seven named files that make up demo, stub or synthetic data (see `pyproject.toml`)
 - [x] Make `RED_TEAM_ENABLED` and `SYNTHETIC_INJECTION_DRY_RUN` fail safe when Airflow cannot be read, and make the attack DAG use the Airflow dry-run setting

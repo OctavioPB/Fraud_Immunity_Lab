@@ -65,3 +65,11 @@ def disable_red_team_in_unit_tests(monkeypatch: pytest.MonkeyPatch) -> None:
 def red_team_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enable red-team for tests that specifically need to exercise agent logic."""
     monkeypatch.setenv("RED_TEAM_ENABLED", "true")
+
+
+@pytest.fixture
+def airflow(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    """A minimal Airflow, so DAG files can be imported and run."""
+    from tests.unit.fakes import FakeAirflow
+
+    return FakeAirflow(monkeypatch)
